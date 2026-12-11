@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/charmbracelet/bubbles/list"
-	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/sj14/s3tui/internal/awsclient"
 	"github.com/sj14/s3tui/internal/config"
@@ -19,15 +19,7 @@ import (
 func press(t *testing.T, model tea.Model, r rune) tea.Model {
 	t.Helper()
 
-	return step(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-}
-
-// pressNoRun sends a key without running the returned command. It is used for
-// the keys which only open a prompt, whose blink command would block the test.
-func pressNoRun(model tea.Model, r rune) tea.Model {
-	updated, _ := model.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
-
-	return updated
+	return step(t, model, tea.KeyPressMsg{Code: r, Text: string(r)})
 }
 
 // openBucketMenu selects bucket-a and stops at its overview.
@@ -125,7 +117,7 @@ func pickUpload(t *testing.T, model tea.Model, dir string, index int) tea.Model 
 	model = browseTo(t, model, dir)
 
 	for range index {
-		model = step(t, model, tea.KeyMsg{Type: tea.KeyDown})
+		model = step(t, model, tea.KeyPressMsg{Code: tea.KeyDown})
 	}
 
 	return press(t, model, 'u')
@@ -212,7 +204,7 @@ func TestUploadBlockedInReadOnlyProfile(t *testing.T) {
 	inner.profileCfg.ReadOnly = true
 	model = openSection(t, enter(t, tea.Model(inner)), menuObjects)
 
-	model = pressNoRun(model, 'u')
+	model = press(t, model, 'u')
 
 	if model.(Model).prompt != nil {
 		t.Error("a prompt was opened in a read-only profile")
@@ -228,7 +220,7 @@ func TestDownloadObject(t *testing.T) {
 
 	inner := model.(Model)
 	inner.objects.Select(1) // file.txt
-	model = pressNoRun(tea.Model(inner), 'l')
+	model = press(t, tea.Model(inner), 'l')
 
 	prompt := model.(Model).prompt
 	if prompt == nil {
@@ -260,7 +252,7 @@ func TestDownloadPrefixRecursively(t *testing.T) {
 
 	inner := model.(Model)
 	inner.objects.Select(0) // the logs/ prefix
-	model = pressNoRun(tea.Model(inner), 'l')
+	model = press(t, tea.Model(inner), 'l')
 
 	if got := model.(Model).prompt.input.Value(); got != "./logs" {
 		t.Errorf("prefilled path = %q, want ./logs", got)
@@ -290,7 +282,7 @@ func TestDownloadAsksBeforeOverwriting(t *testing.T) {
 	model := openBucket(t, server)
 	inner := model.(Model)
 	inner.objects.Select(1)
-	model = pressNoRun(tea.Model(inner), 'l')
+	model = press(t, tea.Model(inner), 'l')
 	model = submitPrompt(t, model, target)
 
 	if len(model.(Model).confirms) == 0 {
@@ -314,7 +306,7 @@ func TestDownloadAsksBeforeOverwriting(t *testing.T) {
 	model = openBucket(t, server)
 	inner = model.(Model)
 	inner.objects.Select(1)
-	model = pressNoRun(tea.Model(inner), 'l')
+	model = press(t, tea.Model(inner), 'l')
 	model = submitPrompt(t, model, target)
 
 	if len(model.(Model).confirms) == 0 {
@@ -347,7 +339,7 @@ func TestDownloadVersion(t *testing.T) {
 	// the delete marker has no content
 	inner = model.(Model)
 	inner.versions.Select(2)
-	model = pressNoRun(tea.Model(inner), 'l')
+	model = press(t, tea.Model(inner), 'l')
 
 	if model.(Model).prompt != nil {
 		t.Error("a delete marker must not open a download prompt")
@@ -355,7 +347,7 @@ func TestDownloadVersion(t *testing.T) {
 
 	inner = model.(Model)
 	inner.versions.Select(1) // the older version
-	model = pressNoRun(tea.Model(inner), 'l')
+	model = press(t, tea.Model(inner), 'l')
 
 	prompt := model.(Model).prompt
 	if prompt == nil {
@@ -379,7 +371,7 @@ func TestSwitchProfile(t *testing.T) {
 	// profiles are the level above the buckets: objects, overview, buckets
 	model := openBucket(t, server) // we are inside bucket-a
 	for range 3 {
-		model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+		model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	}
 
 	if got := model.(Model).view; got != viewProfiles {
@@ -540,10 +532,10 @@ func TestProfileSwitcherCancels(t *testing.T) {
 
 	model := openBucket(t, server)
 	for range 3 {
-		model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc}) // objects, overview, buckets
+		model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape}) // objects, overview, buckets
 	}
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc}) // profiles
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc}) // the root, nothing happens
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape}) // profiles
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape}) // the root, nothing happens
 
 	got := model.(Model)
 	if got.view != viewProfiles {
@@ -637,7 +629,7 @@ func TestStartsInTheProfileView(t *testing.T) {
 		t.Error("the buckets were listed although no profile was chosen yet")
 	}
 
-	view := model.View()
+	view := screen(model)
 	for _, want := range []string{"select a profile", "enter connects"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view misses %q:\n%s", want, view)
@@ -645,7 +637,7 @@ func TestStartsInTheProfileView(t *testing.T) {
 	}
 
 	// esc has nowhere to go before a profile is picked
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := model.(Model).view; got != viewProfiles {
 		t.Errorf("view = %v, want to stay in profiles", got)
 	}
@@ -680,7 +672,7 @@ func TestPickerNavigatesWithEnterAndUploadsWithU(t *testing.T) {
 	model = browseTo(t, model, parent)
 
 	// enter only walks into the directory, it must not start a transfer
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyDown}) // skip ".."
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyDown}) // skip ".."
 	model = enter(t, model)
 
 	got := model.(Model)
@@ -695,7 +687,7 @@ func TestPickerNavigatesWithEnterAndUploadsWithU(t *testing.T) {
 	}
 
 	// "u" uploads the highlighted file
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyDown}) // skip ".."
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyDown}) // skip ".."
 	model = press(t, model, 'u')
 
 	if _, ok := server.uploaded()["deep.txt"]; !ok {
@@ -718,7 +710,7 @@ func TestPickerCancels(t *testing.T) {
 		t.Fatalf("view = %v, want the file browser", got)
 	}
 
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 
 	if got := model.(Model).view; got != viewObjects {
 		t.Errorf("view = %v, want objects", got)
@@ -751,8 +743,8 @@ func TestPickerGoesUpWithDotDot(t *testing.T) {
 	if first.name != upEntry {
 		t.Fatalf("first entry = %q, want %q", first.name, upEntry)
 	}
-	if !strings.Contains(model.View(), upEntry) {
-		t.Errorf("the browser does not show %q:\n%s", upEntry, model.View())
+	if !strings.Contains(screen(model), upEntry) {
+		t.Errorf("the browser does not show %q:\n%s", upEntry, screen(model))
 	}
 
 	// entering it walks up

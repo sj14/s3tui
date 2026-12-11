@@ -6,11 +6,10 @@ import (
 	"net/url"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
 )
 
 const (
@@ -336,5 +335,5 @@ func (m Model) askCopy(kind transferKind) (tea.Model, tea.Cmd) {
 	prompt.title = fmt.Sprintf("%s s3://%s/%s to", kind, m.bucket, prompt.key)
 	m.prompt = m.fillPrompt(prompt, "s3://"+m.bucket+"/"+prompt.key)
 
-	return m, textinput.Blink
+	return m, nil
 }

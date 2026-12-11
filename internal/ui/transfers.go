@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/bubbles/list"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
 )
 
 // Every transfer runs on its own, so the one line in the footer can only ever
@@ -40,12 +40,12 @@ type transferItem struct {
 
 func (i transferItem) FilterValue() string { return i.entry.label }
 
-func (i transferItem) row(width int, selected bool) string {
+func (i transferItem) row(width int, selected bool, t theme) string {
 	entry := i.entry
 
 	name := cell(entry.kind.arrow()+" "+entry.kind.String(), transferKindWidth, false) + entry.label
 
-	return renderRow(width, selected, false, name, "", cell(entry.status(), transferStatWidth, false))
+	return renderRow(t, width, selected, false, name, "", cell(entry.status(), transferStatWidth, false))
 }
 
 // describe names the transfer for the status line: the label alone says what

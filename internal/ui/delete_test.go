@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestDeleteObjectAsksFirst(t *testing.T) {
@@ -32,7 +32,7 @@ func TestDeleteObjectAsksFirst(t *testing.T) {
 	if !strings.Contains(pending.question, "s3://bucket-a/file.txt") {
 		t.Errorf("question = %q", pending.question)
 	}
-	if !strings.Contains(model.View(), "[y]es") {
+	if !strings.Contains(screen(model), "[y]es") {
 		t.Error("the footer does not offer the answers")
 	}
 
@@ -115,7 +115,7 @@ func TestDeleteTypedPrefixRecursively(t *testing.T) {
 
 	inner := model.(Model)
 	inner.objects.Select(0) // the logs/ prefix
-	model = pressNoRun(tea.Model(inner), 'd')
+	model = press(t, tea.Model(inner), 'd')
 	prompt := model.(Model).prompt
 	if prompt == nil || prompt.kind != promptDeletePrefix {
 		t.Fatal("no delete-prefix prompt was opened")
@@ -244,7 +244,7 @@ func TestFooterListsTheActionKeys(t *testing.T) {
 	model := openBucket(t, server)
 	model = step(t, model, tea.WindowSizeMsg{Width: 140, Height: 24})
 
-	view := model.View()
+	view := screen(model)
 	for _, want := range []string{"enter open", "u upload", "l download", "c copy", "m move", "d delete", "/ search"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("footer misses %q:\n%s", want, view)
@@ -254,7 +254,7 @@ func TestFooterListsTheActionKeys(t *testing.T) {
 	// a narrow terminal drops whole entries instead of cutting a word in half
 	model = step(t, model, tea.WindowSizeMsg{Width: 70, Height: 24})
 
-	footer := lastLine(model.View())
+	footer := lastLine(screen(model))
 	if strings.Contains(footer, "…") {
 		t.Errorf("the help was cut instead of trimmed: %q", footer)
 	}

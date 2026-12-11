@@ -9,7 +9,7 @@ import (
 	"path"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/sj14/s3tui/internal/awsclient"
 )

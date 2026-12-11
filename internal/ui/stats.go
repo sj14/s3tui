@@ -8,9 +8,9 @@ import (
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/dustin/go-humanize"
 
 	"github.com/sj14/s3tui/internal/awsclient"
@@ -347,18 +347,18 @@ func timeOf(t *time.Time) time.Time {
 const statLabelWidth = 22
 
 // view renders the whole page.
-func (s statsScan) view() string {
-	blocks := []string{section("s3://"+s.bucket, s.summary(), "")}
+func (s statsScan) view(t theme) string {
+	blocks := []string{section(t, "s3://"+s.bucket, s.summary(t), "")}
 
 	if len(s.stats.classes) > 0 {
-		blocks = append(blocks, section("storage classes", s.storageClasses(), ""))
+		blocks = append(blocks, section(t, "storage classes", s.storageClasses(), ""))
 	}
 
 	if s.stats.current.count > 0 {
 		blocks = append(blocks,
-			section("object size", histogram(sizeLabels(), s.stats.sizes), ""),
-			section("object age", histogram(ageLabels(), s.stats.ages), ""),
-			section("outliers", s.outliers(), ""),
+			section(t, "object size", histogram(t, sizeLabels(), s.stats.sizes), ""),
+			section(t, "object age", histogram(t, ageLabels(), s.stats.ages), ""),
+			section(t, "outliers", s.outliers(), ""),
 		)
 	}
 
@@ -366,7 +366,7 @@ func (s statsScan) view() string {
 }
 
 // summary is what the bucket holds, in one block.
-func (s statsScan) summary() string {
+func (s statsScan) summary(t theme) string {
 	rows := []string{statRow("current objects", s.stats.current.count, s.stats.current.bytes, true)}
 
 	if s.versions {
@@ -381,10 +381,10 @@ func (s statsScan) summary() string {
 		)
 	}
 
-	rows = append(rows, "", "  "+styleDim.Render(s.progress()))
+	rows = append(rows, "", "  "+t.dim.Render(s.progress()))
 
 	if s.note != "" {
-		rows = append(rows, "  "+styleWarn.Render(s.note))
+		rows = append(rows, "  "+t.warn.Render(s.note))
 	}
 
 	return strings.Join(rows, "\n")
@@ -468,7 +468,7 @@ func statRow(label string, count, bytes int64, withBytes bool) string {
 }
 
 // histogram renders counts as bars relative to the fullest bucket.
-func histogram(labels []string, counts []int64) string {
+func histogram(t theme, labels []string, counts []int64) string {
 	const barWidth = 24
 
 	var largest int64
@@ -485,7 +485,7 @@ func histogram(labels []string, counts []int64) string {
 		}
 
 		rows = append(rows, "  "+cell(label, statLabelWidth, false)+
-			cell(humanize.Comma(counts[i]), 12, true)+"  "+styleAccent.Render(bar))
+			cell(humanize.Comma(counts[i]), 12, true)+"  "+t.accent.Render(bar))
 	}
 
 	return strings.Join(rows, "\n")
@@ -536,6 +536,6 @@ func (m Model) openStats() (tea.Model, tea.Cmd) {
 
 // renderStats rebuilds the content of the statistics view.
 func (m *Model) renderStats() {
-	m.detailsContent = m.stats.view()
+	m.detailsContent = m.stats.view(m.theme)
 	m.details.SetContent(m.detailsContent)
 }

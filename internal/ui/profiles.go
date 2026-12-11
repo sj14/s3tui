@@ -4,8 +4,8 @@ import (
 	"context"
 	"sort"
 
-	"github.com/charmbracelet/bubbles/list"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/sj14/s3tui/internal/awsclient"
 	"github.com/sj14/s3tui/internal/config"
@@ -20,13 +20,13 @@ type profileItem struct {
 
 func (i profileItem) FilterValue() string { return i.name }
 
-func (i profileItem) row(width int, selected bool) string {
+func (i profileItem) row(width int, selected bool, t theme) string {
 	suffix := ""
 	if i.active {
 		suffix = " [active]"
 	}
 
-	return renderRow(width, selected, false, i.name, suffix,
+	return renderRow(t, width, selected, false, i.name, suffix,
 		cell(i.profile.Region, 16, false),
 	)
 }

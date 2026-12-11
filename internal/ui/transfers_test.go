@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 // closedEvents is the event channel of a transfer nobody feeds: waiting on it
@@ -49,7 +49,7 @@ func TestTransfersRunSideBySide(t *testing.T) {
 
 	inner := model.(Model)
 	inner.objects.Select(1) // file.txt
-	model = pressNoRun(tea.Model(inner), 'l')
+	model = press(t, tea.Model(inner), 'l')
 	model = submitPrompt(t, model, filepath.Join(dir, "file.txt"))
 
 	// a second action right afterwards must not be refused
@@ -93,7 +93,7 @@ func TestTransferViewListsThem(t *testing.T) {
 		t.Fatalf("view = %v, want the transfers", got.view)
 	}
 
-	view := model.View()
+	view := screen(model)
 	for _, want := range []string{
 		"transfers", "[1 running]", "download", "file.txt", "failed · access denied",
 		"upload", "25%", "x cancel",
@@ -104,7 +104,7 @@ func TestTransferViewListsThem(t *testing.T) {
 	}
 
 	// esc returns to the view t was pressed in
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 
 	if back := model.(Model).view; back != viewObjects {
 		t.Errorf("view = %v, want the objects again", back)
@@ -118,7 +118,7 @@ func TestEscapeNoLongerCancelsATransfer(t *testing.T) {
 	inner := fakeTransfer(openBucket(t, server).(Model), transferDownload, "download s3://bucket-a/big.iso", &canceled)
 
 	// the objects view is one level below the bucket overview
-	model := step(t, tea.Model(inner), tea.KeyMsg{Type: tea.KeyEsc})
+	model := step(t, tea.Model(inner), tea.KeyPressMsg{Code: tea.KeyEscape})
 
 	if canceled {
 		t.Error("esc canceled the running transfer")
@@ -187,14 +187,14 @@ func TestOverwriteQuestionsAreAnsweredOneAfterTheOther(t *testing.T) {
 		{id: 2, path: "/tmp/b", reply: second},
 	}
 
-	view := model.View()
+	view := screen(model)
 	for _, want := range []string{"overwrite /tmp/a?", "+1 waiting"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the question misses %q:\n%s", want, view)
 		}
 	}
 
-	answered := step(t, tea.Model(model), tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'y'}})
+	answered := step(t, tea.Model(model), tea.KeyPressMsg{Code: 'y', Text: "y"})
 
 	if got := <-first; got != replyYes {
 		t.Errorf("first answer = %v, want yes", got)
@@ -202,8 +202,8 @@ func TestOverwriteQuestionsAreAnsweredOneAfterTheOther(t *testing.T) {
 	if left := answered.(Model).confirms; len(left) != 1 || left[0].id != 2 {
 		t.Errorf("confirms = %+v, want the second question left", left)
 	}
-	if !strings.Contains(answered.View(), "overwrite /tmp/b?") {
-		t.Errorf("the second question is not asked:\n%s", answered.View())
+	if !strings.Contains(screen(answered), "overwrite /tmp/b?") {
+		t.Errorf("the second question is not asked:\n%s", screen(answered))
 	}
 }
 
@@ -217,7 +217,7 @@ func TestOnlySuccessfulTransfersDisappear(t *testing.T) {
 
 		inner := model.(Model)
 		inner.objects.Select(1) // file.txt
-		model = pressNoRun(tea.Model(inner), 'l')
+		model = press(t, tea.Model(inner), 'l')
 		model = submitPrompt(t, model, filepath.Join(t.TempDir(), "file.txt"))
 
 		got := model.(Model)
@@ -275,7 +275,7 @@ func TestOnlySuccessfulTransfersDisappear(t *testing.T) {
 // running transfer away.
 func TestQuitAsksAgainWhileTransfersRun(t *testing.T) {
 	server := fakeS3(t)
-	ctrlC := tea.KeyMsg{Type: tea.KeyCtrlC}
+	ctrlC := tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl}
 
 	t.Run("nothing running", func(t *testing.T) {
 		_, cmd := openBucket(t, server).Update(ctrlC)
@@ -298,7 +298,7 @@ func TestQuitAsksAgainWhileTransfersRun(t *testing.T) {
 		if got.quitArmed.IsZero() {
 			t.Fatal("ctrl+c quit while a transfer was running")
 		}
-		if view := asked.View(); !strings.Contains(view, "a transfer is still running") ||
+		if view := screen(asked); !strings.Contains(view, "a transfer is still running") ||
 			!strings.Contains(view, "ctrl+c again to quit") {
 			t.Errorf("the warning is missing:\n%s", view)
 		}

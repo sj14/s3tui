@@ -9,7 +9,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/sj14/s3tui/internal/awsclient"
 	"github.com/sj14/s3tui/internal/config"
@@ -65,7 +65,6 @@ func run(configPath string) error {
 
 	program := tea.NewProgram(
 		ui.New(ctx, client, "", profile, cfg, version),
-		tea.WithAltScreen(),
 		tea.WithContext(ctx),
 	)
 

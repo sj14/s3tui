@@ -10,15 +10,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/help"
-	"github.com/charmbracelet/bubbles/key"
-	"github.com/charmbracelet/bubbles/list"
-	"github.com/charmbracelet/bubbles/progress"
-	"github.com/charmbracelet/bubbles/spinner"
-	"github.com/charmbracelet/bubbles/textinput"
-	"github.com/charmbracelet/bubbles/viewport"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/help"
+	"charm.land/bubbles/v2/key"
+	"charm.land/bubbles/v2/list"
+	"charm.land/bubbles/v2/progress"
+	"charm.land/bubbles/v2/spinner"
+	"charm.land/bubbles/v2/viewport"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/dustin/go-humanize"
 
 	"github.com/sj14/s3tui/internal/awsclient"
@@ -127,6 +126,7 @@ type Model struct {
 	keys     keyMap
 	help     help.Model
 	showHelp bool
+	theme    theme
 
 	width  int
 	height int
@@ -155,8 +155,6 @@ func New(ctx context.Context, client *awsclient.Client, profileName string, prof
 		l.SetFilteringEnabled(true)
 		l.SetStatusBarItemName(singular, plural)
 		l.DisableQuitKeybindings()
-		l.Styles.StatusBar = styleDim.Padding(0, 0, 0, 2)
-		l.Styles.NoItems = styleDim.Padding(0, 0, 0, 2)
 
 		return l
 	}
@@ -168,10 +166,6 @@ func New(ctx context.Context, client *awsclient.Client, profileName string, prof
 
 		return menu
 	}
-
-	spin := spinner.New()
-	spin.Spinner = spinner.Dot
-	spin.Style = lipgloss.NewStyle().Foreground(colorAccent)
 
 	model := Model{
 		ctx:          ctx,
@@ -189,16 +183,19 @@ func New(ctx context.Context, client *awsclient.Client, profileName string, prof
 		multipart:    newList("multipart upload", "multipart uploads"),
 		parts:        newList("part", "parts"),
 		transferList: newList("transfer", "transfers"),
-		details:      viewport.New(0, 0),
+		details:      viewport.New(),
 		picker:       newList("entry", "entries"),
-		popup:        viewport.New(0, 0),
+		popup:        viewport.New(),
 		versioning:   map[string]string{},
-		spinner:      spin,
-		progress:     progress.New(progress.WithDefaultGradient(), progress.WithoutPercentage()),
+		spinner:      spinner.New(spinner.WithSpinner(spinner.Dot)),
+		progress:     progress.New(progress.WithDefaultBlend(), progress.WithoutPercentage()),
 		keys:         defaultKeys(),
 		help:         help.New(),
 		inFlight:     1, // the initial bucket listing
 	}
+
+	// until the terminal tells its background, see Init
+	model.applyTheme(true)
 
 	// Without a client we start by asking which profile to connect with.
 	if client == nil {
@@ -210,9 +207,10 @@ func New(ctx context.Context, client *awsclient.Client, profileName string, prof
 	return model
 }
 
-// Init starts the initial bucket listing.
+// Init asks the terminal for its background, which decides the colors, and
+// starts the initial bucket listing.
 func (m Model) Init() tea.Cmd {
-	cmds := []tea.Cmd{tea.SetWindowTitle("s3tui"), m.spinner.Tick}
+	cmds := []tea.Cmd{tea.RequestBackgroundColor, m.spinner.Tick}
 
 	if m.client != nil {
 		cmds = append(cmds, listBucketsCmd(m.ctx, m.client, m.profileRun))
@@ -244,8 +242,13 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.help.Width = msg.Width
+		m.help.SetWidth(msg.Width)
 		m.layout()
+
+		return m, nil
+
+	case tea.BackgroundColorMsg:
+		m.applyTheme(msg.IsDark())
 
 		return m, nil
 
@@ -492,11 +495,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case transferMsg:
 		return m.handleTransfer(msg)
 
-	case tea.KeyMsg:
+	case tea.KeyPressMsg:
 		return m.handleKey(msg)
 	}
 
-	// Keep the cursor of an open prompt blinking.
+	// Whatever else arrives, a paste above all, belongs to the open input.
 	if m.prompt != nil {
 		var cmd tea.Cmd
 		m.prompt.input, cmd = m.prompt.input.Update(msg)
@@ -575,7 +578,7 @@ func (m Model) scopeLoad(cmd tea.Cmd) tea.Cmd {
 	}
 }
 
-func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	// The way out, from wherever: an open prompt, a question, the error box.
 	if key.Matches(msg, m.keys.Quit) {
 		return m.quit()
@@ -718,7 +721,7 @@ type pendingConfirm struct {
 }
 
 // handlePending runs or drops the action behind a confirmation question.
-func (m Model) handlePending(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) handlePending(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	action := m.pending.action
 	m.pending = nil
 
@@ -733,7 +736,7 @@ func (m Model) handlePending(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 // handleConfirm answers the oldest overwrite question. Several transfers can
 // ask at the same time, they are answered one after the other.
-func (m Model) handleConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) handleConfirm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	answer := replyNo
 
 	switch msg.String() {
@@ -762,7 +765,7 @@ func (m Model) handleConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 // handlePrompt edits and submits the path input.
-func (m Model) handlePrompt(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) handlePrompt(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	switch msg.String() {
 	case "esc":
 		m.prompt = nil
@@ -950,19 +953,19 @@ func (m Model) reloadConfig() (tea.Model, tea.Cmd) {
 }
 
 // section renders one titled block of a details view.
-func section(title, body, note string) string {
-	text := styleAccent.Render(title) + "\n\n"
+func section(t theme, title, body, note string) string {
+	text := t.accent.Render(title) + "\n\n"
 
 	switch {
 	case note != "":
-		text += styleDim.Render("  "+note) + "\n"
+		text += t.dim.Render("  "+note) + "\n"
 	case body != "":
 		text += body
 		if !strings.HasSuffix(body, "\n") {
 			text += "\n"
 		}
 	default:
-		text += styleDim.Render("  loading…") + "\n"
+		text += t.dim.Render("  loading…") + "\n"
 	}
 
 	return text
@@ -972,7 +975,7 @@ func section(title, body, note string) string {
 func (m *Model) renderConfig() {
 	spec := m.configKind.spec()
 
-	m.detailsContent = section(spec.name, indentBlock(m.configText), m.configNote)
+	m.detailsContent = section(m.theme, spec.name, indentBlock(m.configText), m.configNote)
 
 	m.details.SetContent(m.detailsContent)
 }
@@ -1009,12 +1012,12 @@ func (m Model) openMultipart() (tea.Model, tea.Cmd) {
 // askSearch asks for a prefix to narrow the listing with. S3 can only match
 // the beginning of a key, so this is a prefix search, not a substring one.
 func (m Model) askSearch() (tea.Model, tea.Cmd) {
-	m.prompt = newPrompt(promptSearch,
+	m.prompt = m.newPrompt(promptSearch,
 		fmt.Sprintf("search keys starting with, in s3://%s/%s", m.bucket, m.prefix),
-		m.search, m.width,
+		m.search,
 	)
 
-	return m, textinput.Blink
+	return m, nil
 }
 
 // runSearch reloads the listing with the given prefix search.
@@ -1408,7 +1411,7 @@ func (m Model) forwardToList(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case viewConfig, viewStats:
 		// the viewport has no home/end binding, the lists do
-		if pressed, ok := msg.(tea.KeyMsg); ok {
+		if pressed, ok := msg.(tea.KeyPressMsg); ok {
 			switch pressed.String() {
 			case "g":
 				m.details.GotoTop()
@@ -1457,18 +1460,53 @@ func (m *Model) layout() {
 	height := max(3, m.height-4-m.footerHeight())
 	width := max(20, m.width-2)
 
-	m.buckets.SetSize(width, height)
-	m.objects.SetSize(width, height)
-	m.versions.SetSize(width, height)
-	m.profiles.SetSize(width, height)
-	m.menu.SetSize(width, height)
-	m.objectMenu.SetSize(width, height)
-	m.multipart.SetSize(width, height)
-	m.parts.SetSize(width, height)
-	m.transferList.SetSize(width, height)
-	m.details.Width, m.details.Height = width, height
-	m.picker.SetSize(width, height)
-	m.progress.Width = min(24, max(10, width/4))
+	for _, l := range m.lists() {
+		l.SetSize(width, height)
+	}
+
+	m.details.SetWidth(width)
+	m.details.SetHeight(height)
+	m.progress.SetWidth(min(24, max(10, width/4)))
+}
+
+// lists are all lists of the model, for what has to happen to every one of
+// them.
+func (m *Model) lists() []*list.Model {
+	return []*list.Model{
+		&m.buckets, &m.objects, &m.versions, &m.profiles, &m.menu, &m.objectMenu,
+		&m.multipart, &m.parts, &m.transferList, &m.picker,
+	}
+}
+
+// applyTheme picks the colors for a dark or a light background and hands them
+// to every component. What is rendered ahead of time, the page of the details
+// view, is rendered again.
+func (m *Model) applyTheme(dark bool) {
+	m.theme = newTheme(dark)
+
+	for _, l := range m.lists() {
+		styles := list.DefaultStyles(dark)
+		styles.StatusBar = m.theme.dim.Padding(0, 0, 0, 2)
+		styles.NoItems = m.theme.dim.Padding(0, 0, 0, 2)
+
+		// the list copies some of its styles into its parts when it is
+		// built, those have to be handed over by hand
+		l.Styles = styles
+		l.FilterInput.SetStyles(styles.Filter)
+		l.Paginator.ActiveDot = styles.ActivePaginationDot.String()
+		l.Paginator.InactiveDot = styles.InactivePaginationDot.String()
+		l.SetDelegate(rowDelegate{theme: m.theme})
+	}
+
+	m.help.Styles = help.DefaultStyles(dark)
+	m.spinner.Style = lipgloss.NewStyle().Foreground(m.theme.accentColor)
+
+	switch m.view {
+	case viewConfig:
+		m.renderConfig()
+	case viewStats:
+		m.renderStats()
+	}
 }
 
 // footerHeight is the context line plus the help.
@@ -1484,29 +1522,52 @@ func (m Model) moreHint() string {
 	return fmt.Sprintf("%d objects loaded, more are fetched while scrolling", len(m.objects.Items()))
 }
 
-// View renders the whole screen.
-func (m Model) View() string {
+// View renders the whole screen. The cursor of the terminal is only shown
+// while something is typed, in the prompt of the footer or in the form of the
+// random upload, and View is where it is known where those ended up.
+func (m Model) View() tea.View {
+	view := tea.NewView("")
+	view.AltScreen = true
+	view.WindowTitle = "s3tui"
+
 	if m.width == 0 {
-		return "loading…"
+		view.SetContent("loading…")
+
+		return view
 	}
 
-	var b strings.Builder
+	above := m.header() + "\n" + m.body() + "\n"
+	line, cursor := m.contextLine()
+	screen := above + m.footer(line)
 
-	b.WriteString(m.header())
-	b.WriteString("\n")
-	b.WriteString(m.body())
-	b.WriteString("\n")
-	b.WriteString(m.footer())
+	switch {
+	case m.err != nil:
+		// the box takes every key, nothing can be typed while it is open
+		view.SetContent(overlay(screen, m.errorPopup(), m.width))
 
-	if m.err != nil {
-		return overlay(b.String(), m.errorPopup(), m.width)
+	case m.randomForm != nil:
+		box := m.randomForm.view(m.theme)
+		view.SetContent(overlay(screen, box, m.width))
+
+		if formCursor := m.randomForm.cursor(m.theme); formCursor != nil {
+			top, left := boxOrigin(screen, box, m.width)
+			formCursor.X += left
+			formCursor.Y += top
+			view.Cursor = formCursor
+		}
+
+	default:
+		view.SetContent(screen)
+
+		// the context line is the first line of the footer
+		if cursor != nil {
+			cursor.X += m.theme.footer.GetPaddingLeft()
+			cursor.Y += lipgloss.Height(above) - 1 + m.theme.footer.GetPaddingTop()
+			view.Cursor = cursor
+		}
 	}
 
-	if m.randomForm != nil {
-		return overlay(b.String(), m.randomForm.view(), m.width)
-	}
-
-	return b.String()
+	return view
 }
 
 // body renders the current view. While a listing is still on its way, the list
@@ -1522,7 +1583,7 @@ func (m Model) body() string {
 
 	if len(current.Items()) == 0 {
 		if m.inFlight > 0 && m.view != viewTransfers {
-			return lipgloss.NewStyle().Height(current.Height()).Render(styleDim.Render("  loading…"))
+			return lipgloss.NewStyle().Height(current.Height()).Render(m.theme.dim.Render("  loading…"))
 		}
 
 		// The status bar would repeat what the empty body already says.
@@ -1533,10 +1594,10 @@ func (m Model) body() string {
 }
 
 func (m Model) header() string {
-	title := styleApp.Render("s3tui")
+	title := m.theme.app.Render("s3tui")
 
 	if m.client == nil {
-		title += styleDim.Render("  select a profile")
+		title += m.theme.dim.Render("  select a profile")
 	} else {
 		target := m.profileCfg.Endpoint
 		if target == "" {
@@ -1548,18 +1609,18 @@ func (m Model) header() string {
 			target = m.profile + " · " + target
 		}
 
-		title += styleDim.Render("  " + target)
+		title += m.theme.dim.Render("  " + target)
 	}
 
 	if m.profileCfg.ReadOnly {
-		title += styleDim.Render(" · read-only")
+		title += m.theme.dim.Render(" · read-only")
 	}
 
 	if m.inFlight > 0 {
 		title += "  " + m.spinner.View()
 	}
 
-	return styleHeader.Render(title + "\n" + m.breadcrumb())
+	return m.theme.header.Render(title + "\n" + m.breadcrumb())
 }
 
 func (m Model) breadcrumb() string {
@@ -1569,103 +1630,104 @@ func (m Model) breadcrumb() string {
 			hint = "  (enter connects)"
 		}
 
-		return styleCrumb.Render("profiles") + styleDim.Render(hint)
+		return m.theme.crumb.Render("profiles") + m.theme.dim.Render(hint)
 	}
 
 	if m.view == viewTransfers {
-		crumb := styleCrumb.Render("transfers")
+		crumb := m.theme.crumb.Render("transfers")
 
 		if running := len(m.running()); running > 0 {
-			crumb += styleDim.Render(fmt.Sprintf(" [%d running]", running))
+			crumb += m.theme.dim.Render(fmt.Sprintf(" [%d running]", running))
 		}
 
 		return m.clamp(crumb)
 	}
 
 	if m.view == viewStats {
-		return m.clamp(styleCrumb.Render("buckets") + styleDim.Render(" / ") +
-			styleCrumb.Render(m.stats.bucket) + styleDim.Render(" [statistics]"))
+		return m.clamp(m.theme.crumb.Render("buckets") + m.theme.dim.Render(" / ") +
+			m.theme.crumb.Render(m.stats.bucket) + m.theme.dim.Render(" [statistics]"))
 	}
 
 	if m.view == viewConfig && !m.configKind.spec().object {
-		return m.clamp(styleCrumb.Render("buckets") + styleDim.Render(" / ") +
-			styleCrumb.Render(m.target.bucket) + styleDim.Render(" ["+m.configKind.spec().short+"]"))
+		return m.clamp(m.theme.crumb.Render("buckets") + m.theme.dim.Render(" / ") +
+			m.theme.crumb.Render(m.target.bucket) + m.theme.dim.Render(" ["+m.configKind.spec().short+"]"))
 	}
 
 	if m.view == viewObjectMenu || m.view == viewConfig {
-		crumb := styleCrumb.Render("buckets") + styleDim.Render(" / ") +
-			styleCrumb.Render(m.bucket) + styleDim.Render(" / ") +
-			styleCrumb.Render(trimPrefix(m.objectKey, m.prefix))
+		crumb := m.theme.crumb.Render("buckets") + m.theme.dim.Render(" / ") +
+			m.theme.crumb.Render(m.bucket) + m.theme.dim.Render(" / ") +
+			m.theme.crumb.Render(trimPrefix(m.objectKey, m.prefix))
 
 		if m.objectVersion != "" {
-			crumb += styleDim.Render(" [" + short(m.objectVersion, 16) + "]")
+			crumb += m.theme.dim.Render(" [" + short(m.objectVersion, 16) + "]")
 		}
 
 		if m.view == viewConfig {
-			crumb += styleDim.Render(" [" + m.configKind.spec().short + "]")
+			crumb += m.theme.dim.Render(" [" + m.configKind.spec().short + "]")
 		}
 
 		return m.clamp(crumb)
 	}
 
 	if m.view == viewPicker {
-		return m.clamp(styleCrumb.Render(m.uploadDir) +
-			styleDim.Render(fmt.Sprintf(" → s3://%s/%s", m.bucket, m.prefix)))
+		return m.clamp(m.theme.crumb.Render(m.uploadDir) +
+			m.theme.dim.Render(fmt.Sprintf(" → s3://%s/%s", m.bucket, m.prefix)))
 	}
 
-	crumbs := []string{styleCrumb.Render("buckets")}
+	crumbs := []string{m.theme.crumb.Render("buckets")}
 
 	if m.view == viewBucketMenu && m.bucket != "" {
-		return m.clamp(crumbs[0] + styleDim.Render(" / ") + styleCrumb.Render(m.bucket) + m.versioningBadge())
+		return m.clamp(crumbs[0] + m.theme.dim.Render(" / ") + m.theme.crumb.Render(m.bucket) + m.versioningBadge())
 	}
 
 	if m.bucket != "" {
-		crumbs = append(crumbs, styleCrumb.Render(m.bucket)+m.versioningBadge())
+		crumbs = append(crumbs, m.theme.crumb.Render(m.bucket)+m.versioningBadge())
 	}
 
 	if m.prefix != "" {
-		crumbs = append(crumbs, styleCrumb.Render(m.prefix))
+		crumbs = append(crumbs, m.theme.crumb.Render(m.prefix))
 	}
 
 	if m.showDeleted && (m.view == viewObjects || m.view == viewVersions) {
-		crumbs = append(crumbs, styleWarn.Render("[with deleted]"))
+		crumbs = append(crumbs, m.theme.warn.Render("[with deleted]"))
 	}
 
 	if m.search != "" && (m.view == viewObjects || m.view == viewVersions) {
-		crumbs = append(crumbs, styleWarn.Render(m.search+"*"))
+		crumbs = append(crumbs, m.theme.warn.Render(m.search+"*"))
 	}
 
 	switch m.view {
 	case viewVersions:
-		crumbs = append(crumbs, styleCrumb.Render(trimPrefix(m.key, m.prefix))+styleDim.Render(" [versions]"))
+		crumbs = append(crumbs, m.theme.crumb.Render(trimPrefix(m.key, m.prefix))+m.theme.dim.Render(" [versions]"))
 	case viewMultipart:
-		crumbs = append(crumbs, styleCrumb.Render("multipart uploads"))
+		crumbs = append(crumbs, m.theme.crumb.Render("multipart uploads"))
 	case viewParts:
 		crumbs = append(crumbs,
-			styleCrumb.Render("multipart uploads"),
-			styleCrumb.Render(trimPrefix(m.key, m.prefix))+styleDim.Render(" ["+short(m.uploadID, 16)+"]"),
+			m.theme.crumb.Render("multipart uploads"),
+			m.theme.crumb.Render(trimPrefix(m.key, m.prefix))+m.theme.dim.Render(" ["+short(m.uploadID, 16)+"]"),
 		)
 	}
 
-	return m.clamp(strings.Join(crumbs, styleDim.Render(" / ")))
+	return m.clamp(strings.Join(crumbs, m.theme.dim.Render(" / ")))
 }
 
 // versioningBadge tells whether the bucket keeps versions.
 func (m Model) versioningBadge() string {
 	switch m.versioning[m.bucket] {
 	case versioningEnabled:
-		return styleOK.Render(" [versioned]")
+		return m.theme.ok.Render(" [versioned]")
 	case versioningSuspend:
-		return styleDim.Render(" [versioning suspended]")
+		return m.theme.dim.Render(" [versioning suspended]")
 	case versioningDisabled:
-		return styleDim.Render(" [not versioned]")
+		return m.theme.dim.Render(" [not versioned]")
 	}
 
 	return ""
 }
 
-func (m Model) footer() string {
-	return styleFooter.Render(m.contextLine() + "\n" + m.helpView())
+// footer renders the context line above the help.
+func (m Model) footer(contextLine string) string {
+	return m.theme.footer.Render(contextLine + "\n" + m.helpView())
 }
 
 // helpView renders the keys of the current view. The short help is trimmed
@@ -1680,7 +1742,7 @@ func (m Model) helpView() string {
 
 	// measuring needs a help model that does not truncate for us
 	measure := m.help
-	measure.Width = 0
+	measure.SetWidth(0)
 
 	bindings := keys.ShortHelp()
 	available := max(10, m.width-2)
@@ -1694,8 +1756,9 @@ func (m Model) helpView() string {
 }
 
 // contextLine shows the most urgent state: a question, a prompt, the running
-// transfer, an error or a status message.
-func (m Model) contextLine() string {
+// transfer, an error or a status message. When that is the prompt, the cursor
+// says where in the line it is typed.
+func (m Model) contextLine() (string, *tea.Cursor) {
 	switch {
 	case !m.quitArmed.IsZero() && len(m.running()) > 0:
 		running := fmt.Sprintf("%d transfers are still running", len(m.running()))
@@ -1703,7 +1766,7 @@ func (m Model) contextLine() string {
 			running = "a transfer is still running"
 		}
 
-		return m.clamp(styleWarn.Render(running) + styleDim.Render("  ctrl+c again to quit"))
+		return m.clamp(m.theme.warn.Render(running) + m.theme.dim.Render("  ctrl+c again to quit")), nil
 
 	case len(m.confirms) > 0:
 		question := "overwrite " + m.confirms[0].path + "?"
@@ -1711,26 +1774,26 @@ func (m Model) contextLine() string {
 			question += fmt.Sprintf(" (+%d waiting)", more)
 		}
 
-		return m.clamp(styleWarn.Render(question) +
-			styleDim.Render("  [y]es  [n]o  [a]ll  [s]kip all"))
+		return m.clamp(m.theme.warn.Render(question) +
+			m.theme.dim.Render("  [y]es  [n]o  [a]ll  [s]kip all")), nil
 
 	case m.pending != nil:
-		return m.clamp(styleErr.Render(m.pending.question) + styleDim.Render("  [y]es  [n]o"))
+		return m.clamp(m.theme.err.Render(m.pending.question) + m.theme.dim.Render("  [y]es  [n]o")), nil
 
 	case m.prompt != nil:
-		return m.clamp(m.prompt.view())
+		return m.clamp(m.prompt.view(m.theme)), m.prompt.cursor()
 
 	case len(m.running()) > 0:
-		return m.clamp(m.transferLine())
+		return m.clamp(m.transferLine()), nil
 
 	case m.status != "":
-		return m.clamp(styleDim.Render(m.status))
+		return m.clamp(m.theme.dim.Render(m.status)), nil
 
-	case m.view.isDetails() && m.details.TotalLineCount() > m.details.Height:
-		return m.clamp(styleDim.Render(fmt.Sprintf("%.0f%% · ↑/↓ scrolls", m.details.ScrollPercent()*100)))
+	case m.view.isDetails() && m.details.TotalLineCount() > m.details.Height():
+		return m.clamp(m.theme.dim.Render(fmt.Sprintf("%.0f%% · ↑/↓ scrolls", m.details.ScrollPercent()*100))), nil
 	}
 
-	return ""
+	return "", nil
 }
 
 // transferLine is the footer while transfers are running: the one that runs
@@ -1738,7 +1801,7 @@ func (m Model) contextLine() string {
 func (m Model) transferLine() string {
 	running := m.running()
 
-	hint := styleDim.Render("  (t shows the transfers)")
+	hint := m.theme.dim.Render("  (t shows the transfers)")
 	if m.view == viewTransfers {
 		hint = "" // they are on screen already
 	}
@@ -1754,7 +1817,7 @@ func (m Model) transferLine() string {
 		}
 
 		return strings.Join([]string{
-			styleAccent.Render(fmt.Sprintf("⇅ %d transfers", len(running))),
+			m.theme.accent.Render(fmt.Sprintf("⇅ %d transfers", len(running))),
 			m.progress.ViewAs(ratio / float64(len(running))),
 			fmt.Sprintf("%d/%d", done, total),
 		}, " ") + hint
@@ -1763,7 +1826,7 @@ func (m Model) transferLine() string {
 	entry := running[0]
 
 	parts := []string{
-		styleAccent.Render(entry.kind.arrow() + " " + entry.kind.String()),
+		m.theme.accent.Render(entry.kind.arrow() + " " + entry.kind.String()),
 		m.progress.ViewAs(entry.ratio()),
 		fmt.Sprintf("%d/%d", entry.done, entry.total),
 	}

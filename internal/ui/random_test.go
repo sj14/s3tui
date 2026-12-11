@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestParseRandomSpec(t *testing.T) {
@@ -68,11 +68,11 @@ func TestRandomUploadFromTheFileBrowser(t *testing.T) {
 	if got := model.(Model).view; got != viewPicker {
 		t.Fatalf("view = %v, want the file browser", got)
 	}
-	if !strings.Contains(model.View(), "r random objects") {
-		t.Errorf("the file browser does not offer the random upload:\n%s", model.View())
+	if !strings.Contains(screen(model), "r random objects") {
+		t.Errorf("the file browser does not offer the random upload:\n%s", screen(model))
 	}
 
-	model = pressNoRun(model, 'r')
+	model = press(t, model, 'r')
 
 	form := model.(Model).randomForm
 	if form == nil {
@@ -119,12 +119,29 @@ func TestRandomUploadBlockedInReadOnlyProfile(t *testing.T) {
 	inner := browseTo(t, openBucket(t, server), t.TempDir()).(Model)
 	inner.profileCfg.ReadOnly = true
 
-	model := pressNoRun(tea.Model(inner), 'r')
+	model := press(t, tea.Model(inner), 'r')
 
 	if model.(Model).prompt != nil {
 		t.Error("a prompt was opened in a read-only profile")
 	}
 	if status := model.(Model).status; !strings.Contains(status, "read-only") {
 		t.Errorf("status = %q", status)
+	}
+}
+
+func TestRandomUploadFormPutsTheCursorIntoTheField(t *testing.T) {
+	server := fakeS3(t)
+
+	model := browseTo(t, openBucket(t, server), t.TempDir())
+	model = press(t, model, 'r')
+
+	if got := textBeforeCursor(t, model); !strings.HasSuffix(got, "│ prefix  rand/") {
+		t.Errorf("left of the cursor is %q, want the prefix field", got)
+	}
+
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyTab})
+
+	if got := textBeforeCursor(t, model); !strings.HasSuffix(got, "│ size    1 MiB") {
+		t.Errorf("left of the cursor is %q, want the size field", got)
 	}
 }

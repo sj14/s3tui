@@ -4,8 +4,9 @@ Notes for agents (and humans) working on s3tui.
 
 ## What this is
 
-A terminal UI for S3 built on the AWS SDK for Go v2 and the Bubble Tea
-ecosystem. The config format is deliberately identical to
+A terminal UI for S3 built on the AWS SDK for Go v2 and the Bubble Tea v2
+ecosystem (`charm.land/bubbletea/v2`, `charm.land/bubbles/v2`,
+`charm.land/lipgloss/v2`). The config format is deliberately identical to
 [sss](https://github.com/sj14/sss) so an existing sss config works unchanged.
 
 ## Layout
@@ -34,6 +35,8 @@ Inside `internal/ui`:
 | `config.go`   | the table of bucket and object configurations, its target and the JSON helpers |
 | `edit.go`     | editing a configuration in `$EDITOR` and writing it back      |
 | `popup.go`    | the error box and the overlay that draws it over the view    |
+| `prompt.go`   | the one line prompt of the footer and the text input both prompts and forms use |
+| `styles.go`   | the theme: every style, for a dark or a light background     |
 | `picker.go`   | the local file browser used to pick an upload                |
 
 ## Conventions
@@ -46,6 +49,12 @@ Inside `internal/ui`:
   before applying it, so a stale response of a view we already left is dropped.
 * The model runs without a client until a profile is picked; guard `m.client`
   before using it.
+* Terminal features are declared in `View`, which returns a `tea.View`: the
+  alternate screen, the window title and the cursor. There are no program
+  options or commands for them.
+* No style is a package variable: they live in `Model.theme` and are handed to
+  whatever renders (`row`, `section`, the form). `applyTheme` is the one place
+  that gives every component its colors.
 * The upload browser in `picker.go` is a plain `list.Model` over `os.ReadDir`,
   not `bubbles/filepicker`: that component renders its own rows from an
   unexported slice, so a selectable ".." entry is not possible with it. There
@@ -80,14 +89,14 @@ where S3 always has an answer (an ACL, the versioning state).
 
 Two harness quirks worth knowing:
 
-* messages from `cursor.` (the prompt cursor blink) would loop forever, so
-  `runCmd` drops them and prompts are opened with `pressNoRun`,
-* several keystrokes sent in one write arrive as a single multi rune `KeyMsg`,
-  which matches no binding. Send keys one at a time.
+* `runCmd` drops `spinner.TickMsg`, the spinner would tick forever,
+* several keystrokes sent in one write arrive as a single `KeyPressMsg` with
+  several characters of text, which matches no binding. Send keys one at a
+  time.
 
-Colors are off in tests (no TTY), so `View()` contains plain text. In a real
-terminal the same text is interleaved with escape sequences — do not assert
-across a styled boundary such as `"x delete"`.
+lipgloss v2 always renders the escape sequences of the colors, it is the
+program that decides later what of them the terminal gets. Assert on
+`screen(model)`, which strips them; `View().Content` is the raw screen.
 
 ## TODO
 
@@ -110,9 +119,42 @@ the model, so the box needs no opening and no closing state.
 
 `overlay` splices the box into the rendered screen line by line with
 `ansi.Truncate`/`ansi.TruncateLeft`, which keeps the escape sequences of the
-covered lines intact. Note that `lipgloss.Style.Width` counts the padding: the
-box asks for `text width + 2`, otherwise the already wrapped text is wrapped a
-second time and the box grows past the screen.
+covered lines intact. Note that `lipgloss.Style.Width` counts the border and
+the padding: the box asks for the text width plus `GetHorizontalFrameSize`,
+otherwise the already wrapped text is wrapped a second time and the box grows
+past the screen.
+
+### Why the colors wait for the terminal
+
+Which colors are readable depends on the background, and Lip Gloss v2 no
+longer guesses it behind the program's back. `Init` asks with
+`tea.RequestBackgroundColor`, and the `tea.BackgroundColorMsg` it answers with
+goes to `applyTheme`, which builds the `theme` and hands it to every list (the
+row delegate, the list styles, the filter input and the pagination dots, which
+a list only copies when it is built), the help and the spinner. Until the
+answer arrives, and in a terminal which never answers, the theme is dark.
+
+The page of the details view is rendered ahead of time into the viewport, so
+`applyTheme` renders it again; everything else is rendered in `View` anyway.
+
+### Why the prompts use the cursor of the terminal
+
+The text inputs run with `SetVirtualCursor(false)`: instead of drawing a
+cursor and blinking it through the update loop, they report where it is and
+`View` puts the real cursor there. That is the terminal's own cursor, with
+its shape, color and blink rate, and no tick messages flow while a prompt is
+open.
+
+What it costs is that `View` has to know where an input ended up on the
+screen. For the prompt that is `contextLine`, which returns the cursor next to
+the line, and the height of everything above the footer. For the random
+upload form it is `randomUploadForm.cursor`, which mirrors the layout of the
+form (`formHeadLines`, `formLabelWidth`), plus `boxOrigin`, the same place
+`overlay` puts the box at. While the error box is open no cursor is shown: the
+box takes every key.
+
+The filter of the lists keeps the virtual cursor of `bubbles/list`, the list
+renders its input itself.
 
 ### Why the configurations are one table
 

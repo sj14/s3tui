@@ -11,12 +11,11 @@ import (
 	"strings"
 	"time"
 
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
 	"github.com/dustin/go-humanize"
 )
 
@@ -184,9 +183,9 @@ func (m Model) askRandomUpload() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	m.randomForm = newRandomUploadForm(m.bucket, "rand/", m.width)
+	m.randomForm = newRandomUploadForm(m.theme, m.bucket, "rand/", m.width)
 
-	return m, textinput.Blink
+	return m, nil
 }
 
 // randomUploadPrefix makes a typed prefix behave like a directory. An empty
@@ -207,83 +206,102 @@ type randomUploadForm struct {
 	prefix textinput.Model
 	size   textinput.Model
 	count  textinput.Model
-	focus  int
+	focus  int // index into fields
 }
 
-func newRandomUploadForm(bucket, prefix string, width int) *randomUploadForm {
-	newInput := func(value string) textinput.Model {
-		input := textinput.New()
-		input.Prompt = ""
-		input.SetValue(value)
-		input.Width = max(12, min(48, width-22))
+// The layout of the form, which view draws and cursor points into: a head of
+// three lines, then one field per line behind a label of fixed width.
+const (
+	formHeadLines  = 3 // the title, the bucket and a blank line
+	formLabelWidth = 8
+)
 
-		return input
-	}
+var formLabels = []string{"prefix", "size", "count"}
+
+func newRandomUploadForm(t theme, bucket, prefix string, width int) *randomUploadForm {
+	inputWidth := max(12, min(48, width-22))
 
 	form := &randomUploadForm{
 		bucket: bucket,
-		prefix: newInput(prefix),
-		size:   newInput("1 MiB"),
-		count:  newInput("10"),
+		prefix: newInput(t, prefix, inputWidth),
+		size:   newInput(t, "1 MiB", inputWidth),
+		count:  newInput(t, "10", inputWidth),
 	}
 	form.prefix.Focus()
 
 	return form
 }
 
-func (f *randomUploadForm) update(msg tea.Msg) (*randomUploadForm, tea.Cmd) {
-	var cmd tea.Cmd
+// fields are the inputs in the order they are shown, matching formLabels.
+func (f *randomUploadForm) fields() []*textinput.Model {
+	return []*textinput.Model{&f.prefix, &f.size, &f.count}
+}
 
-	switch f.focus {
-	case 0:
-		f.prefix, cmd = f.prefix.Update(msg)
-	case 1:
-		f.size, cmd = f.size.Update(msg)
-	case 2:
-		f.count, cmd = f.count.Update(msg)
-	}
+func (f *randomUploadForm) update(msg tea.Msg) (*randomUploadForm, tea.Cmd) {
+	field := f.fields()[f.focus]
+
+	var cmd tea.Cmd
+	*field, cmd = field.Update(msg)
 
 	return f, cmd
 }
 
-func (f *randomUploadForm) focusField(next int) tea.Cmd {
-	f.prefix.Blur()
-	f.size.Blur()
-	f.count.Blur()
-	f.focus = (next + 3) % 3
+func (f *randomUploadForm) focusField(next int) {
+	fields := f.fields()
+	f.focus = (next + len(fields)) % len(fields)
 
-	switch f.focus {
-	case 0:
-		return f.prefix.Focus()
-	case 1:
-		return f.size.Focus()
-	default:
-		return f.count.Focus()
+	for i, field := range fields {
+		if i == f.focus {
+			field.Focus()
+		} else {
+			field.Blur()
+		}
 	}
 }
 
-func (f randomUploadForm) view() string {
-	body := styleAccent.Render("random upload") + "\n" +
-		styleDim.Render("s3://"+f.bucket) + "\n\n" +
-		"prefix  " + f.prefix.View() + "\n" +
-		"size    " + f.size.View() + "\n" +
-		"count   " + f.count.View() + "\n\n" +
-		styleDim.Render("tab changes field · enter uploads · esc closes")
+func (f *randomUploadForm) view(t theme) string {
+	rows := []string{
+		t.accent.Render("random upload"),
+		t.dim.Render("s3://" + f.bucket),
+		"",
+	}
 
-	return lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colorAccent).Padding(0, 1).Render(body)
+	for i, field := range f.fields() {
+		rows = append(rows, cell(formLabels[i], formLabelWidth, false)+field.View())
+	}
+
+	rows = append(rows, "", t.dim.Render("tab changes field · enter uploads · esc closes"))
+
+	return t.form.Render(strings.Join(rows, "\n"))
+}
+
+// cursor is where the terminal cursor goes, relative to the top left corner
+// of the box view draws.
+func (f *randomUploadForm) cursor(t theme) *tea.Cursor {
+	cursor := f.fields()[f.focus].Cursor()
+	if cursor == nil {
+		return nil
+	}
+
+	cursor.X += t.form.GetBorderLeftSize() + t.form.GetPaddingLeft() + formLabelWidth
+	cursor.Y += t.form.GetBorderTopSize() + t.form.GetPaddingTop() + formHeadLines + f.focus
+
+	return cursor
 }
 
 // handleRandomForm edits, closes, or submits the random-upload modal.
-func (m Model) handleRandomForm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m Model) handleRandomForm(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	form := m.randomForm
 	switch msg.String() {
 	case "esc":
 		m.randomForm = nil
 		return m, nil
 	case "tab", "down":
-		return m, form.focusField(form.focus + 1)
+		form.focusField(form.focus + 1)
+		return m, nil
 	case "shift+tab", "up":
-		return m, form.focusField(form.focus - 1)
+		form.focusField(form.focus - 1)
+		return m, nil
 	case "enter":
 		spec, err := parseRandomSpec(form.size.Value() + " " + form.count.Value())
 		if err != nil {

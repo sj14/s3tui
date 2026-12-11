@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 // withEditor replaces $EDITOR by a function which edits the file in place.
@@ -53,7 +53,7 @@ func TestBucketPolicyView(t *testing.T) {
 	}
 
 	// the content scrolls, so assert on the whole rendered document
-	view := model.View() + got.detailsContent
+	view := screen(model) + got.detailsContent
 
 	for _, want := range []string{
 		"bucket-a", "[policy]", "bucket policy", `"Sid": "PublicRead"`, `"s3:GetObject"`,
@@ -69,7 +69,7 @@ func TestBucketPolicyView(t *testing.T) {
 	}
 
 	// esc returns to the bucket overview
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := model.(Model).view; got != viewBucketMenu {
 		t.Errorf("view = %v, want the bucket overview", got)
 	}
@@ -84,7 +84,7 @@ func TestBucketLifecycleView(t *testing.T) {
 		t.Fatalf("view = %v/%v, want the lifecycle view", got.view, got.configKind)
 	}
 
-	view := model.View() + got.detailsContent
+	view := screen(model) + got.detailsContent
 
 	for _, want := range []string{
 		"bucket-a", "[lifecycle]", "lifecycle configuration",
@@ -101,7 +101,7 @@ func TestBucketLifecycleView(t *testing.T) {
 		t.Errorf("the lifecycle view shows the policy:\n%s", view)
 	}
 
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := model.(Model).view; got != viewBucketMenu {
 		t.Errorf("view = %v, want the bucket overview", got)
 	}
@@ -126,7 +126,7 @@ func TestBucketWithoutAConfiguration(t *testing.T) {
 		inner.buckets.Select(1) // bucket-b, which has none of them
 		model = openConfigSection(t, enter(t, tea.Model(inner)), test.kind)
 
-		view := model.View() + model.(Model).detailsContent
+		view := screen(model) + model.(Model).detailsContent
 		if !strings.Contains(view, test.want) {
 			t.Errorf("the view misses %q:\n%s", test.want, view)
 		}
@@ -139,7 +139,7 @@ func TestBucketWithoutAConfiguration(t *testing.T) {
 func TestConfigViewFooters(t *testing.T) {
 	server := fakeS3(t)
 
-	menu := openBucketMenu(t, server).View()
+	menu := screen(openBucketMenu(t, server))
 	for _, want := range []string{
 		"objects", "delete markers", "multipart uploads",
 		"policy", "lifecycle", "acl", "public access block", "cors", "versioning", "object lock",
@@ -150,7 +150,7 @@ func TestConfigViewFooters(t *testing.T) {
 	}
 
 	for _, kind := range []configKind{configPolicy, configLifecycle, configPublicAccess, configCORS} {
-		footer := openConfig(t, server, kind).View()
+		footer := screen(openConfig(t, server, kind))
 		for _, want := range []string{"e edit", "d delete", "esc back", "? help"} {
 			if !strings.Contains(footer, want) {
 				t.Errorf("the footer of %v misses %q:\n%s", kind, want, footer)
@@ -160,7 +160,7 @@ func TestConfigViewFooters(t *testing.T) {
 
 	// what S3 cannot take off a bucket again is not offered
 	for _, kind := range []configKind{configACL, configVersioning, configObjectLock} {
-		footer := openConfig(t, server, kind).View()
+		footer := screen(openConfig(t, server, kind))
 		if !strings.Contains(footer, "e edit") {
 			t.Errorf("the footer of %v misses the edit key:\n%s", kind, footer)
 		}
@@ -192,7 +192,7 @@ func TestEditBucketPolicy(t *testing.T) {
 	}
 
 	// the view was reloaded, so it shows what the bucket holds now
-	view := model.View() + got.detailsContent
+	view := screen(model) + got.detailsContent
 	if !strings.Contains(view, `"Sid": "DenyAll"`) {
 		t.Errorf("the view still shows the old policy:\n%s", view)
 	}
@@ -223,7 +223,7 @@ func TestEditLifecycle(t *testing.T) {
 		t.Errorf("unexpected error: %v", got.err)
 	}
 
-	view := model.View() + got.detailsContent
+	view := screen(model) + got.detailsContent
 	if !strings.Contains(view, `"ID": "only-rule"`) {
 		t.Errorf("the view was not reloaded:\n%s", view)
 	}
@@ -325,7 +325,7 @@ func TestDeleteBucketPolicy(t *testing.T) {
 	}
 
 	// the reload shows the bucket without a policy
-	view := got.View() + got.detailsContent
+	view := screen(got) + got.detailsContent
 	if !strings.Contains(view, "no bucket policy") {
 		t.Errorf("the view still shows a policy:\n%s", view)
 	}
@@ -371,17 +371,17 @@ func TestEscLeavesAConfigViewAfterAnError(t *testing.T) {
 		opened := model.(Model).view
 
 		model = step(t, model, errMsg{what: "saving", err: errors.New("boom")})
-		if !strings.Contains(model.View(), "boom") {
-			t.Fatalf("no error box:\n%s", model.View())
+		if !strings.Contains(screen(model), "boom") {
+			t.Fatalf("no error box:\n%s", screen(model))
 		}
 
-		model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc}) // closes the box
+		model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape}) // closes the box
 		if got := model.(Model).view; got != opened {
 			t.Fatalf("closing the box left the view: %v, want %v", got, opened)
 		}
 
 		// and esc still walks up instead of bouncing back
-		model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+		model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 		if got := model.(Model).view; got != viewBucketMenu {
 			t.Errorf("esc went to %v, want the bucket overview", got)
 		}
@@ -416,7 +416,7 @@ func TestTheOtherBucketConfigViews(t *testing.T) {
 			t.Fatalf("view = %v/%v, want %v", got.view, got.configKind, test.kind)
 		}
 
-		view := model.View() + got.detailsContent
+		view := screen(model) + got.detailsContent
 		for _, want := range test.want {
 			if !strings.Contains(view, want) {
 				t.Errorf("the %s view misses %q:\n%s", test.kind.spec().entry, want, view)
@@ -452,7 +452,7 @@ func TestEditCORS(t *testing.T) {
 	if got.err != nil {
 		t.Errorf("unexpected error: %v", got.err)
 	}
-	if !strings.Contains(got.View()+got.detailsContent, "s3tui.test") {
+	if !strings.Contains(screen(got)+got.detailsContent, "s3tui.test") {
 		t.Errorf("the view was not reloaded:\n%s", got.detailsContent)
 	}
 }
@@ -514,7 +514,7 @@ func TestDeleteCORS(t *testing.T) {
 	if _, ok := server.config("cors", "bucket-a"); ok {
 		t.Error("the CORS configuration is still there")
 	}
-	if view := model.View() + model.(Model).detailsContent; !strings.Contains(view, "no CORS configuration") {
+	if view := screen(model) + model.(Model).detailsContent; !strings.Contains(view, "no CORS configuration") {
 		t.Errorf("the view still shows rules:\n%s", view)
 	}
 }
@@ -597,7 +597,7 @@ func TestObjectOverviewIsTheWayIn(t *testing.T) {
 		t.Fatalf("got %d entries, want %d", len(got.objectMenu.Items()), want)
 	}
 
-	view := model.View()
+	view := screen(model)
 	for _, want := range []string{"file.txt", "metadata", "tags", "acl", "legal hold", "retention", "enter open", "esc back"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the object overview misses %q:\n%s", want, view)
@@ -622,7 +622,7 @@ func TestObjectACLView(t *testing.T) {
 		t.Errorf("target = %+v, want the version the overview was opened for", got.target)
 	}
 
-	view := model.View() + got.detailsContent
+	view := screen(model) + got.detailsContent
 	for _, want := range []string{"file.txt", "[acl]", "object ACL", `"Permission": "FULL_CONTROL"`} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the ACL view misses %q:\n%s", want, view)
@@ -630,7 +630,7 @@ func TestObjectACLView(t *testing.T) {
 	}
 
 	// esc walks back to the overview of the object, not to the bucket
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := model.(Model).view; got != viewObjectMenu {
 		t.Errorf("view = %v, want the object overview", got)
 	}
@@ -641,7 +641,7 @@ func TestLegalHoldView(t *testing.T) {
 	model := openObjectConfig(t, server, configObjectLegalHold)
 
 	got := model.(Model)
-	view := model.View() + got.detailsContent
+	view := screen(model) + got.detailsContent
 
 	for _, want := range []string{"[legal-hold]", "legal hold", `"Status": "ON"`} {
 		if !strings.Contains(view, want) {
@@ -658,7 +658,7 @@ func TestObjectRetentionView(t *testing.T) {
 	model := openObjectConfig(t, server, configObjectRetention)
 
 	got := model.(Model)
-	view := model.View() + got.detailsContent
+	view := screen(model) + got.detailsContent
 
 	for _, want := range []string{
 		"[retention]", "object retention", `"Mode": "GOVERNANCE"`,
@@ -689,7 +689,7 @@ func TestEditLegalHold(t *testing.T) {
 	if got.err != nil {
 		t.Errorf("unexpected error: %v", got.err)
 	}
-	if !strings.Contains(got.View()+got.detailsContent, `"Status": "OFF"`) {
+	if !strings.Contains(screen(got)+got.detailsContent, `"Status": "OFF"`) {
 		t.Errorf("the view was not reloaded:\n%s", got.detailsContent)
 	}
 }
@@ -724,7 +724,7 @@ func TestObjectConfigFooters(t *testing.T) {
 
 	// neither an ACL nor a legal hold can be deleted, only replaced
 	for _, kind := range []configKind{configObjectACL, configObjectLegalHold} {
-		footer := openObjectConfig(t, server, kind).View()
+		footer := screen(openObjectConfig(t, server, kind))
 
 		if !strings.Contains(footer, "e edit") {
 			t.Errorf("the footer of %v misses the edit key:\n%s", kind, footer)
@@ -734,7 +734,7 @@ func TestObjectConfigFooters(t *testing.T) {
 		}
 	}
 
-	footer := openObjectConfig(t, server, configObjectRetention).View()
+	footer := screen(openObjectConfig(t, server, configObjectRetention))
 	if strings.Contains(footer, "e edit") || strings.Contains(footer, "d delete") {
 		t.Errorf("the read-only retention footer offers a mutation:\n%s", footer)
 	}
@@ -752,7 +752,7 @@ func TestObjectWithoutALegalHold(t *testing.T) {
 	model = openConfigSection(t, enter(t, model), configObjectLegalHold)
 
 	got := model.(Model)
-	view := model.View() + got.detailsContent
+	view := screen(model) + got.detailsContent
 
 	if !strings.Contains(view, "no legal hold") {
 		t.Errorf("the view misses the note:\n%s", view)
@@ -774,7 +774,7 @@ func TestObjectWithoutRetention(t *testing.T) {
 	model = openConfigSection(t, enter(t, model), configObjectRetention)
 
 	got := model.(Model)
-	view := model.View() + got.detailsContent
+	view := screen(model) + got.detailsContent
 
 	if !strings.Contains(view, "no retention") {
 		t.Errorf("the view misses the note:\n%s", view)
@@ -808,7 +808,7 @@ func TestEditObjectTags(t *testing.T) {
 	if got.err != nil {
 		t.Errorf("unexpected error: %v", got.err)
 	}
-	if !strings.Contains(got.View()+got.detailsContent, `"team": "platform"`) {
+	if !strings.Contains(screen(got)+got.detailsContent, `"team": "platform"`) {
 		t.Errorf("the view was not reloaded:\n%s", got.detailsContent)
 	}
 }
@@ -829,7 +829,7 @@ func TestDeleteObjectTags(t *testing.T) {
 	if _, ok := server.config("tagging", "bucket-a/file.txt"); ok {
 		t.Error("the tags are still there")
 	}
-	if view := model.View() + model.(Model).detailsContent; !strings.Contains(view, "no tags") {
+	if view := screen(model) + model.(Model).detailsContent; !strings.Contains(view, "no tags") {
 		t.Errorf("the view still shows tags:\n%s", view)
 	}
 }

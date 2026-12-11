@@ -5,14 +5,14 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
 // styled builds a background line the way lipgloss would: a colored left half
-// and a colored right half. Colors are off in tests, so the escapes are
-// written by hand here.
+// and a colored right half. The escapes are written by hand, so the test does
+// not depend on the colors of the theme.
 func styled(left, right string) string {
 	return "\x1b[31m" + left + "\x1b[0m" + "\x1b[34m" + right + "\x1b[0m"
 }
@@ -90,12 +90,12 @@ func TestErrorBoxFitsTheScreen(t *testing.T) {
 			t.Errorf("%dx%d: the box is %d lines tall", size.Width, size.Height, got)
 		}
 
-		view := model.View()
+		view := screen(model)
 
 		quiet := inner
 		quiet.err = nil
 
-		if got, want := lipgloss.Height(view), lipgloss.Height(quiet.View()); got != want {
+		if got, want := lipgloss.Height(view), lipgloss.Height(screen(quiet)); got != want {
 			t.Errorf("%dx%d: the box changed the height of the screen: %d instead of %d",
 				size.Width, size.Height, got, want)
 		}

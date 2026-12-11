@@ -8,8 +8,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/charmbracelet/bubbles/list"
-	tea "github.com/charmbracelet/bubbletea"
+	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
 )
 
 // upEntry is the name of the entry that leaves the current directory.
@@ -27,22 +27,22 @@ type localItem struct {
 
 func (i localItem) FilterValue() string { return i.name }
 
-func (i localItem) row(width int, selected bool) string {
+func (i localItem) row(width int, selected bool, t theme) string {
 	if i.up {
-		return renderRow(width, selected, true, upEntry, "",
+		return renderRow(t, width, selected, true, upEntry, "",
 			cell("", sizeWidth, true),
 			cell("", timeWidth, false),
 		)
 	}
 
 	if i.isDir {
-		return renderRow(width, selected, true, i.name, "/",
+		return renderRow(t, width, selected, true, i.name, "/",
 			cell("", sizeWidth, true),
 			cell(formatTime(i.modified), timeWidth, false),
 		)
 	}
 
-	return renderRow(width, selected, false, i.name, "",
+	return renderRow(t, width, selected, false, i.name, "",
 		cell(formatSize(i.size), sizeWidth, true),
 		cell(formatTime(i.modified), timeWidth, false),
 	)

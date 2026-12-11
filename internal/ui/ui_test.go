@@ -6,6 +6,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"image/color"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,9 +18,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/charmbracelet/bubbles/spinner"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/spinner"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/sj14/s3tui/internal/awsclient"
 	"github.com/sj14/s3tui/internal/config"
@@ -689,11 +691,6 @@ func runCmd(t *testing.T, model tea.Model, cmd tea.Cmd, depth int) tea.Model {
 			model = runCmd(t, model, batched, depth+1)
 		}
 	default:
-		// the blinking cursor of a prompt would blink forever
-		if strings.Contains(fmt.Sprintf("%T", msg), "cursor.") {
-			return model
-		}
-
 		updated, next := model.Update(msg)
 		model = runCmd(t, updated, next, depth+1)
 	}
@@ -728,7 +725,7 @@ func newTestModel(t *testing.T, endpoint string) tea.Model {
 func enter(t *testing.T, model tea.Model) tea.Model {
 	t.Helper()
 
-	return step(t, model, tea.KeyMsg{Type: tea.KeyEnter})
+	return step(t, model, tea.KeyPressMsg{Code: tea.KeyEnter})
 }
 
 func TestBrowseBucketsObjectsVersions(t *testing.T) {
@@ -738,7 +735,7 @@ func TestBrowseBucketsObjectsVersions(t *testing.T) {
 	model := newTestModel(t, server.URL)
 
 	// the buckets are listed on startup
-	view := model.View()
+	view := screen(model)
 	for _, want := range []string{"buckets", "bucket-a", "bucket-b", "eu-central-1", "2024-01-02"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("bucket view misses %q:\n%s", want, view)
@@ -748,7 +745,7 @@ func TestBrowseBucketsObjectsVersions(t *testing.T) {
 	// enter the first bucket and pick the object listing
 	model = openSection(t, enter(t, model), menuObjects)
 
-	view = model.View()
+	view = screen(model)
 	for _, want := range []string{"bucket-a", "versioned", "logs/", "file.txt", "200 B"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("object view misses %q:\n%s", want, view)
@@ -764,12 +761,12 @@ func TestBrowseBucketsObjectsVersions(t *testing.T) {
 	if got := model.(Model).prefix; got != "logs/" {
 		t.Errorf("prefix = %q, want logs/", got)
 	}
-	if view := model.View(); !strings.Contains(view, "nested.log") {
+	if view := screen(model); !strings.Contains(view, "nested.log") {
 		t.Errorf("prefix view misses nested.log:\n%s", view)
 	}
 
 	// back to the bucket root
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 
 	if got := model.(Model).prefix; got != "" {
 		t.Errorf("prefix = %q, want empty", got)
@@ -784,7 +781,7 @@ func TestBrowseBucketsObjectsVersions(t *testing.T) {
 		t.Errorf("view = %v, want versions", got)
 	}
 
-	view = model.View()
+	view = screen(model)
 	for _, want := range []string{"file.txt", "[versions]", "v2", "[latest]", "v1", "[GLACIER]", "dm1", "[delete-marker]"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("version view misses %q:\n%s", want, view)
@@ -792,17 +789,17 @@ func TestBrowseBucketsObjectsVersions(t *testing.T) {
 	}
 
 	// back to the objects, then to the overview, then to the buckets
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := model.(Model).view; got != viewObjects {
 		t.Errorf("view = %v, want objects", got)
 	}
 
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := model.(Model).view; got != viewBucketMenu {
 		t.Errorf("view = %v, want the bucket overview", got)
 	}
 
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := model.(Model).view; got != viewBuckets {
 		t.Errorf("view = %v, want buckets", got)
 	}
@@ -827,7 +824,7 @@ func TestUnversionedBucketOpensTheDetails(t *testing.T) {
 
 	model := openSection(t, enter(t, newTestModel(t, server.URL)), menuObjects)
 
-	if view := model.View(); !strings.Contains(view, "not versioned") {
+	if view := screen(model); !strings.Contains(view, "not versioned") {
 		t.Errorf("view misses the versioning hint:\n%s", view)
 	}
 
@@ -844,7 +841,7 @@ func TestUnversionedBucketOpensTheDetails(t *testing.T) {
 
 	// esc returns through the overview to the objects, not to a version list
 	for _, want := range []viewState{viewObjectMenu, viewObjects} {
-		model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+		model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 
 		if got := model.(Model).view; got != want {
 			t.Errorf("view = %v, want %v", got, want)
@@ -858,7 +855,7 @@ func TestKeyNavigation(t *testing.T) {
 
 	model := openBucket(t, server)
 
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("j")})
+	model = step(t, model, tea.KeyPressMsg{Code: 'j', Text: "j"})
 	if got := model.(Model).objects.Index(); got != 1 {
 		t.Errorf(`index after "j" = %d, want 1`, got)
 	}
@@ -891,16 +888,16 @@ func TestLoadingListingShowsNoEmptyMessage(t *testing.T) {
 
 	// pick the object listing but do not deliver the response yet
 	model := openBucketMenu(t, server)
-	loading, _ := model.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	loading, _ := model.Update(tea.KeyPressMsg{Code: tea.KeyEnter})
 
-	view := loading.View()
+	view := screen(loading)
 	if strings.Contains(view, "No objects") {
 		t.Errorf("the empty list message showed up while loading:\n%s", view)
 	}
 	if !strings.Contains(view, "loading") {
 		t.Errorf("no loading placeholder:\n%s", view)
 	}
-	if got, want := strings.Count(view, "\n"), strings.Count(model.View(), "\n"); got != want {
+	if got, want := strings.Count(view, "\n"), strings.Count(screen(model), "\n"); got != want {
 		t.Errorf("the placeholder changed the layout: %d lines instead of %d", got, want)
 	}
 }
@@ -917,12 +914,68 @@ func TestEmptyListSaysItOnce(t *testing.T) {
 		t.Fatalf("view = %v, want multipart", got)
 	}
 
-	view := model.View()
+	view := screen(model)
 	if got := strings.Count(view, "No multipart uploads"); got != 1 {
 		t.Errorf("the empty message shows %d times, want once:\n%s", got, view)
 	}
 	if strings.Contains(view, "loading") {
 		t.Errorf("still loading after the response arrived:\n%s", view)
+	}
+}
+
+func TestViewTakesTheWholeTerminal(t *testing.T) {
+	server := fakeS3(t)
+	view := newTestModel(t, server.URL).View()
+
+	if !view.AltScreen {
+		t.Error("the view does not ask for the alternate screen")
+	}
+	if view.WindowTitle != "s3tui" {
+		t.Errorf("window title = %q", view.WindowTitle)
+	}
+	if view.Cursor != nil {
+		t.Error("a cursor is shown while nothing is typed")
+	}
+}
+
+func TestLightBackgroundChangesOnlyTheColors(t *testing.T) {
+	server := fakeS3(t)
+	model := newTestModel(t, server.URL)
+
+	if !model.(Model).theme.dark {
+		t.Fatal("the theme does not start dark")
+	}
+
+	dark := model.View().Content
+	model = step(t, model, tea.BackgroundColorMsg{Color: color.White})
+
+	if model.(Model).theme.dark {
+		t.Fatal("a white background kept the dark theme")
+	}
+	if model.View().Content == dark {
+		t.Error("the colors did not change")
+	}
+	if got, want := screen(model), ansi.Strip(dark); got != want {
+		t.Errorf("the text changed with the colors:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestPromptPutsTheCursorBehindTheText(t *testing.T) {
+	server := fakeS3(t)
+	model := openBucket(t, server)
+
+	model = press(t, model, '/')
+	model = press(t, model, 'f')
+	model = press(t, model, 'i')
+
+	if got, want := textBeforeCursor(t, model), " search keys starting with, in s3://bucket-a/: fi"; got != want {
+		t.Errorf("left of the cursor is %q, want %q", got, want)
+	}
+
+	// the error box takes the keys, nothing is typed while it is open
+	model = step(t, model, errMsg{what: "listing", err: errors.New("boom")})
+	if model.View().Cursor != nil {
+		t.Error("the cursor is shown under the error box")
 	}
 }
 
@@ -934,7 +987,7 @@ func TestSearchAsksTheServer(t *testing.T) {
 		t.Fatalf("got %d entries, want logs/ and file.txt", got)
 	}
 
-	model = pressNoRun(model, '/')
+	model = press(t, model, '/')
 
 	prompt := model.(Model).prompt
 	if prompt == nil {
@@ -959,12 +1012,12 @@ func TestSearchAsksTheServer(t *testing.T) {
 	if item := got.objects.Items()[0].(objectItem); item.key != "file.txt" {
 		t.Errorf("entry = %q, want file.txt", item.key)
 	}
-	if !strings.Contains(model.View(), "file*") {
-		t.Errorf("the breadcrumb does not show the search:\n%s", model.View())
+	if !strings.Contains(screen(model), "file*") {
+		t.Errorf("the breadcrumb does not show the search:\n%s", screen(model))
 	}
 
 	// esc drops the search and restores the full listing
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 
 	got = model.(Model)
 	if got.search != "" {
@@ -982,7 +1035,7 @@ func TestSearchKeepsFolderGrouping(t *testing.T) {
 	server := fakeS3(t)
 	model := openBucket(t, server)
 
-	model = pressNoRun(model, '/')
+	model = press(t, model, '/')
 	model = submitPrompt(t, model, "log")
 
 	items := model.(Model).objects.Items()
@@ -1019,7 +1072,7 @@ func TestErrorPopsUpAndIsReadableInFull(t *testing.T) {
 	model = step(t, model, errMsg{what: "listing objects", err: errors.New(long)})
 
 	// the box is there without any key being pressed
-	view := model.View()
+	view := screen(model)
 	for _, want := range []string{"error", "listing objects", "RequestID: ABC123DEF456", "↑/↓ scrolls · esc closes"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the error box misses %q:\n%s", want, view)
@@ -1033,9 +1086,9 @@ func TestErrorPopsUpAndIsReadableInFull(t *testing.T) {
 	quiet := model.(Model)
 	quiet.err = nil
 
-	if lipgloss.Height(view) != lipgloss.Height(quiet.View()) {
+	if lipgloss.Height(view) != lipgloss.Height(screen(quiet)) {
 		t.Errorf("the box changed the height of the screen: %d instead of %d lines",
-			lipgloss.Height(view), lipgloss.Height(quiet.View()))
+			lipgloss.Height(view), lipgloss.Height(screen(quiet)))
 	}
 
 	// scrolling stays inside the box
@@ -1043,12 +1096,12 @@ func TestErrorPopsUpAndIsReadableInFull(t *testing.T) {
 	if got := scrolled.(Model); got.err == nil {
 		t.Error("scrolling closed the box")
 	}
-	if scrolled.View() == view {
+	if screen(scrolled) == view {
 		t.Error("the box did not scroll")
 	}
 
 	// and any other key acknowledges the error
-	model = step(t, scrolled, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, scrolled, tea.KeyPressMsg{Code: tea.KeyEscape})
 
 	got := model.(Model)
 	if got.err != nil {
@@ -1057,8 +1110,8 @@ func TestErrorPopsUpAndIsReadableInFull(t *testing.T) {
 	if got.view != viewBuckets {
 		t.Errorf("view = %v, want the list we were on", got.view)
 	}
-	if strings.Contains(model.View(), "RequestID") {
-		t.Errorf("the error is still on screen:\n%s", model.View())
+	if strings.Contains(screen(model), "RequestID") {
+		t.Errorf("the error is still on screen:\n%s", screen(model))
 	}
 }
 
@@ -1088,9 +1141,40 @@ func TestNoKeyOpensAnErrorView(t *testing.T) {
 	if got := model.(Model).view; got != viewBuckets {
 		t.Errorf("view = %v, want the buckets", got)
 	}
-	if strings.Contains(model.View(), "error") {
-		t.Errorf("a key conjured an error box:\n%s", model.View())
+	if strings.Contains(screen(model), "error") {
+		t.Errorf("a key conjured an error box:\n%s", screen(model))
 	}
+}
+
+// detailsOffset is how far the details view is scrolled down.
+func detailsOffset(model tea.Model) int {
+	details := model.(Model).details
+
+	return details.YOffset()
+}
+
+// screen is what the model shows, without the escape sequences of its
+// colors: lipgloss always renders them, the terminal decides later what of
+// them it can show.
+func screen(model tea.Model) string {
+	return ansi.Strip(model.View().Content)
+}
+
+// textBeforeCursor is what the screen shows left of the cursor, on its line.
+func textBeforeCursor(t *testing.T, model tea.Model) string {
+	t.Helper()
+
+	view := model.View()
+	if view.Cursor == nil {
+		t.Fatalf("no cursor is shown:\n%s", screen(model))
+	}
+
+	lines := strings.Split(ansi.Strip(view.Content), "\n")
+	if view.Cursor.Y >= len(lines) {
+		t.Fatalf("the cursor is on line %d of %d", view.Cursor.Y, len(lines))
+	}
+
+	return ansi.Truncate(lines[view.Cursor.Y], view.Cursor.X, "")
 }
 
 func lastLine(view string) string {
@@ -1117,7 +1201,7 @@ func TestObjectDetails(t *testing.T) {
 		t.Errorf("objectKey = %q", got.objectKey)
 	}
 
-	view := model.View() + got.detailsContent
+	view := screen(model) + got.detailsContent
 	for _, want := range []string{
 		"file.txt", "[metadata]",
 		"metadata", `"ContentType": "text/plain"`, `"ContentLength": 200`,
@@ -1143,12 +1227,12 @@ func TestObjectDetails(t *testing.T) {
 	if !strings.Contains(edited.(Model).status, "cannot be edited") {
 		t.Errorf("status = %q, want the note that metadata is read-only", edited.(Model).status)
 	}
-	if strings.Contains(model.View(), "e edit") {
-		t.Errorf("the footer offers an edit which does not exist:\n%s", model.View())
+	if strings.Contains(screen(model), "e edit") {
+		t.Errorf("the footer offers an edit which does not exist:\n%s", screen(model))
 	}
 
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 
 	if got := model.(Model).view; got != viewVersions {
 		t.Errorf("view = %v, want the versions", got)
@@ -1179,12 +1263,12 @@ func TestObjectDetailsOfAVersion(t *testing.T) {
 	}
 
 	// esc returns through the overview to the versions, not to the objects
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := model.(Model).view; got != viewObjectMenu {
 		t.Errorf("view = %v, want the object overview", got)
 	}
 
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := model.(Model).view; got != viewVersions {
 		t.Errorf("view = %v, want versions", got)
 	}
@@ -1200,7 +1284,7 @@ func TestObjectTags(t *testing.T) {
 	model = openConfigSection(t, enter(t, model), configObjectTags)
 
 	got := model.(Model)
-	view := model.View() + got.detailsContent
+	view := screen(model) + got.detailsContent
 
 	for _, want := range []string{"[tags]", "tag set", `"env": "prod"`, `"owner": "platform"`} {
 		if !strings.Contains(view, want) {
@@ -1258,25 +1342,25 @@ func TestObjectDetailsScroll(t *testing.T) {
 	model = enter(t, tea.Model(inner))
 	model = enter(t, model)
 
-	if got := model.(Model).details.YOffset; got != 0 {
+	if got := detailsOffset(model); got != 0 {
 		t.Fatalf("the details do not start at the top: %d", got)
 	}
-	if model.(Model).details.TotalLineCount() <= model.(Model).details.Height {
+	if model.(Model).details.TotalLineCount() <= model.(Model).details.Height() {
 		t.Skip("the metadata fits on one screen, nothing to scroll")
 	}
 
 	model = press(t, model, 'G')
 
-	if got := model.(Model).details.YOffset; got == 0 {
+	if got := detailsOffset(model); got == 0 {
 		t.Error(`"G" did not scroll the details`)
 	}
-	if !strings.Contains(model.View(), "scrolls") {
-		t.Errorf("no scroll indicator:\n%s", model.View())
+	if !strings.Contains(screen(model), "scrolls") {
+		t.Errorf("no scroll indicator:\n%s", screen(model))
 	}
 
 	model = press(t, model, 'g')
 
-	if got := model.(Model).details.YOffset; got != 0 {
+	if got := detailsOffset(model); got != 0 {
 		t.Errorf(`"g" did not jump back to the top: %d`, got)
 	}
 }
@@ -1313,7 +1397,7 @@ func TestShowDeletedKeys(t *testing.T) {
 		t.Errorf("prefix navigation broke: %v", names)
 	}
 
-	view := model.View()
+	view := screen(model)
 	for _, want := range []string{"[with deleted]", "gone.txt", "[deleted]"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("view misses %q:\n%s", want, view)
@@ -1339,8 +1423,8 @@ func TestShowDeletedKeys(t *testing.T) {
 	}
 
 	// and back to the ordinary listing through the overview
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc}) // out of logs/
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc}) // to the overview
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape}) // out of logs/
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape}) // to the overview
 	model = openSection(t, model, menuObjects)
 
 	if model.(Model).showDeleted {
@@ -1414,8 +1498,8 @@ func TestBucketOverviewIsTheWayIn(t *testing.T) {
 	if want := 4 + len(configEntries(false)); len(got.menu.Items()) != want {
 		t.Fatalf("got %d entries, want %d", len(got.menu.Items()), want)
 	}
-	if !strings.Contains(model.View(), "bucket-a") {
-		t.Errorf("the breadcrumb does not name the bucket:\n%s", model.View())
+	if !strings.Contains(screen(model), "bucket-a") {
+		t.Errorf("the breadcrumb does not name the bucket:\n%s", screen(model))
 	}
 
 	// the keys that used to reach these views are gone
@@ -1446,7 +1530,7 @@ func TestBucketOverviewIsTheWayIn(t *testing.T) {
 		}
 
 		// and back to the overview
-		back := step(t, opened, tea.KeyMsg{Type: tea.KeyEsc})
+		back := step(t, opened, tea.KeyPressMsg{Code: tea.KeyEscape})
 		if got := back.(Model).view; got != viewBucketMenu {
 			t.Errorf("esc from %v went to %v, want the overview", test.want, got)
 		}
@@ -1465,7 +1549,7 @@ func TestBucketOverviewIsTheWayIn(t *testing.T) {
 			t.Errorf("the %s entry opened %v/%v", configKind(kind).spec().entry, got.view, got.configKind)
 		}
 
-		back := step(t, opened, tea.KeyMsg{Type: tea.KeyEsc})
+		back := step(t, opened, tea.KeyPressMsg{Code: tea.KeyEscape})
 		if got := back.(Model).view; got != viewBucketMenu {
 			t.Errorf("esc from %s went to %v, want the overview", configKind(kind).spec().entry, got)
 		}
@@ -1477,17 +1561,17 @@ func TestProfileListIsTheRoot(t *testing.T) {
 	model := openBucket(t, server)
 
 	for range 3 {
-		model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc}) // objects, overview, buckets
+		model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape}) // objects, overview, buckets
 	}
 
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := model.(Model).view; got != viewProfiles {
 		t.Fatalf("view = %v, want the profile list", got)
 	}
 
 	// esc must not fall back into the profile that is already active
 	for range 3 {
-		model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+		model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 
 		if got := model.(Model).view; got != viewProfiles {
 			t.Fatalf("esc left the profile list towards %v", got)
@@ -1528,7 +1612,7 @@ func TestEnterWalksIntoTheDetails(t *testing.T) {
 
 	// esc walks back the same way
 	for _, want := range []viewState{viewObjectMenu, viewVersions, viewObjects} {
-		model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+		model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 
 		if got := model.(Model).view; got != want {
 			t.Fatalf("view = %v, want %v", got, want)

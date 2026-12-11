@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 func TestMultipartUploadsAndParts(t *testing.T) {
@@ -19,7 +19,7 @@ func TestMultipartUploadsAndParts(t *testing.T) {
 		t.Fatalf("got %d uploads, want 2", len(got.multipart.Items()))
 	}
 
-	view := model.View()
+	view := screen(model)
 	for _, want := range []string{"multipart uploads", "big.iso", "upload-1", "logs/huge.log", "[GLACIER]"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("multipart view misses %q:\n%s", want, view)
@@ -37,7 +37,7 @@ func TestMultipartUploadsAndParts(t *testing.T) {
 		t.Errorf("uploadID = %q, want upload-1", got.uploadID)
 	}
 
-	view = model.View()
+	view = screen(model)
 	for _, want := range []string{"big.iso", "part 1", "part 2", "aaa", "5.0 MiB", "1.0 MiB"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("parts view misses %q:\n%s", want, view)
@@ -45,12 +45,12 @@ func TestMultipartUploadsAndParts(t *testing.T) {
 	}
 
 	// esc walks back up
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := model.(Model).view; got != viewMultipart {
 		t.Errorf("view = %v, want multipart", got)
 	}
 
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if got := model.(Model).view; got != viewBucketMenu {
 		t.Errorf("view = %v, want the bucket overview", got)
 	}
@@ -62,7 +62,7 @@ func TestCopyObject(t *testing.T) {
 
 	inner := model.(Model)
 	inner.objects.Select(1) // file.txt
-	model = pressNoRun(tea.Model(inner), 'c')
+	model = press(t, tea.Model(inner), 'c')
 
 	prompt := model.(Model).prompt
 	if prompt == nil {
@@ -95,7 +95,7 @@ func TestMoveObjectDeletesSource(t *testing.T) {
 
 	inner := model.(Model)
 	inner.objects.Select(1) // file.txt
-	model = pressNoRun(tea.Model(inner), 'm')
+	model = press(t, tea.Model(inner), 'm')
 
 	model = submitPrompt(t, model, "s3://bucket-a/renamed.txt")
 
@@ -116,7 +116,7 @@ func TestCopyPrefixRecursively(t *testing.T) {
 
 	inner := model.(Model)
 	inner.objects.Select(0) // the logs/ prefix
-	model = pressNoRun(tea.Model(inner), 'c')
+	model = press(t, tea.Model(inner), 'c')
 
 	if got := model.(Model).prompt.input.Value(); got != "s3://bucket-a/logs/" {
 		t.Errorf("prefilled target = %q", got)
@@ -147,7 +147,7 @@ func TestCopyRejectsInvalidTargets(t *testing.T) {
 
 			inner := model.(Model)
 			inner.objects.Select(1)
-			model = pressNoRun(tea.Model(inner), 'c')
+			model = press(t, tea.Model(inner), 'c')
 			model = submitPrompt(t, model, target)
 
 			got := model.(Model)
@@ -167,7 +167,7 @@ func TestCopyIntoOwnPrefixIsRejected(t *testing.T) {
 
 	inner := model.(Model)
 	inner.objects.Select(0) // logs/
-	model = pressNoRun(tea.Model(inner), 'c')
+	model = press(t, tea.Model(inner), 'c')
 	model = submitPrompt(t, model, "s3://bucket-a/logs/nested/")
 
 	if model.(Model).err == nil {
@@ -209,7 +209,7 @@ func TestCopyVersion(t *testing.T) {
 
 	inner = model.(Model)
 	inner.versions.Select(1) // v1
-	model = pressNoRun(tea.Model(inner), 'c')
+	model = press(t, tea.Model(inner), 'c')
 
 	prompt := model.(Model).prompt
 	if prompt == nil {

@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 // openStats picks the statistics entry of the bucket overview and lets the
@@ -96,7 +96,7 @@ func TestStatisticsCountEveryVersion(t *testing.T) {
 		t.Error("big.iso is missing from its size bucket")
 	}
 
-	view := model.View()
+	view := screen(model)
 	for _, want := range []string{"bucket-a", "[statistics]", "current objects", "2.0 MiB", "delete markers"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("the statistics miss %q:\n%s", want, view)
@@ -157,7 +157,7 @@ func TestStatisticsStopOnBack(t *testing.T) {
 
 	model := openStats(t, openBucketMenu(t, server))
 
-	model = step(t, model, tea.KeyMsg{Type: tea.KeyEsc})
+	model = step(t, model, tea.KeyPressMsg{Code: tea.KeyEscape})
 
 	got := model.(Model)
 	if got.view != viewBucketMenu {

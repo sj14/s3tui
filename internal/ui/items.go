@@ -6,9 +6,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/bubbles/list"
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/bubbles/v2/list"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/dustin/go-humanize"
 )
@@ -21,7 +21,7 @@ const (
 // rowItem is a list item which renders itself as a single line.
 type rowItem interface {
 	list.Item
-	row(width int, selected bool) string
+	row(width int, selected bool, t theme) string
 }
 
 type bucketItem struct {
@@ -32,8 +32,8 @@ type bucketItem struct {
 
 func (i bucketItem) FilterValue() string { return i.name }
 
-func (i bucketItem) row(width int, selected bool) string {
-	return renderRow(width, selected, false, i.name, "",
+func (i bucketItem) row(width int, selected bool, t theme) string {
+	return renderRow(t, width, selected, false, i.name, "",
 		cell(i.region, 16, false),
 		cell(formatTime(i.created), timeWidth, false),
 	)
@@ -51,22 +51,22 @@ type objectItem struct {
 
 func (i objectItem) FilterValue() string { return i.name }
 
-func (i objectItem) row(width int, selected bool) string {
+func (i objectItem) row(width int, selected bool, t theme) string {
 	if i.isPrefix {
-		return renderRow(width, selected, true, strings.TrimSuffix(i.name, "/"), "/",
+		return renderRow(t, width, selected, true, strings.TrimSuffix(i.name, "/"), "/",
 			cell("", sizeWidth, true),
 			cell("", timeWidth, false),
 		)
 	}
 
 	if i.deleted {
-		return renderRow(width, selected, false, i.name, " [deleted]",
+		return renderRow(t, width, selected, false, i.name, " [deleted]",
 			cell("-", sizeWidth, true),
 			cell(formatTime(i.modified), timeWidth, false),
 		)
 	}
 
-	return renderRow(width, selected, false, i.name, storageClass(i.class),
+	return renderRow(t, width, selected, false, i.name, storageClass(i.class),
 		cell(formatSize(i.size), sizeWidth, true),
 		cell(formatTime(i.modified), timeWidth, false),
 	)
@@ -83,7 +83,7 @@ type versionItem struct {
 
 func (i versionItem) FilterValue() string { return i.versionID }
 
-func (i versionItem) row(width int, selected bool) string {
+func (i versionItem) row(width int, selected bool, t theme) string {
 	id := i.versionID
 	if id == "" || id == "null" {
 		id = "null (unversioned)"
@@ -102,14 +102,16 @@ func (i versionItem) row(width int, selected bool) string {
 		size = "-"
 	}
 
-	return renderRow(width, selected, false, id, marks,
+	return renderRow(t, width, selected, false, id, marks,
 		cell(size, sizeWidth, true),
 		cell(formatTime(i.modified), timeWidth, false),
 	)
 }
 
-// rowDelegate renders any rowItem.
-type rowDelegate struct{}
+// rowDelegate renders any rowItem in the colors of the theme.
+type rowDelegate struct {
+	theme theme
+}
 
 func (rowDelegate) Height() int                         { return 1 }
 func (rowDelegate) Spacing() int                        { return 0 }
@@ -120,12 +122,12 @@ func (d rowDelegate) Render(w io.Writer, m list.Model, index int, item list.Item
 		return
 	}
 
-	fmt.Fprint(w, row.row(m.Width(), index == m.Index()))
+	fmt.Fprint(w, row.row(m.Width(), index == m.Index(), d.theme))
 }
 
 // renderRow lays out a line: a cursor, the flexible name, a suffix and the
 // right aligned meta columns.
-func renderRow(width int, selected, folder bool, name, suffix string, meta ...string) string {
+func renderRow(t theme, width int, selected, folder bool, name, suffix string, meta ...string) string {
 	cursor := "  "
 	if selected {
 		cursor = "▸ "
@@ -143,11 +145,11 @@ func renderRow(width int, selected, folder bool, name, suffix string, meta ...st
 
 	switch {
 	case selected:
-		return styleSelected.Render(cursor + left + " " + right)
+		return t.selected.Render(cursor + left + " " + right)
 	case folder:
-		return cursor + stylePrefixRow.Render(left) + " " + styleDim.Render(right)
+		return cursor + t.prefixRow.Render(left) + " " + t.dim.Render(right)
 	default:
-		return cursor + left + " " + styleDim.Render(right)
+		return cursor + left + " " + t.dim.Render(right)
 	}
 }
 
@@ -197,8 +199,8 @@ type multipartItem struct {
 
 func (i multipartItem) FilterValue() string { return i.key }
 
-func (i multipartItem) row(width int, selected bool) string {
-	return renderRow(width, selected, false, i.key, storageClass(i.class),
+func (i multipartItem) row(width int, selected bool, t theme) string {
+	return renderRow(t, width, selected, false, i.key, storageClass(i.class),
 		cell(i.uploadID, 24, false),
 		cell(formatTime(i.initiated), timeWidth, false),
 	)
@@ -213,8 +215,8 @@ type partItem struct {
 
 func (i partItem) FilterValue() string { return fmt.Sprintf("part %d", i.number) }
 
-func (i partItem) row(width int, selected bool) string {
-	return renderRow(width, selected, false, fmt.Sprintf("part %d", i.number), "",
+func (i partItem) row(width int, selected bool, t theme) string {
+	return renderRow(t, width, selected, false, fmt.Sprintf("part %d", i.number), "",
 		cell(strings.Trim(i.etag, `"`), 34, false),
 		cell(formatSize(i.size), sizeWidth, true),
 		cell(formatTime(i.modified), timeWidth, false),
@@ -244,16 +246,16 @@ type menuItem struct {
 
 func (i menuItem) FilterValue() string { return i.name }
 
-func (i menuItem) row(width int, selected bool) string {
+func (i menuItem) row(width int, selected bool, t theme) string {
 	cursor := "  "
 	name := cell(i.name, menuNameWidth, false)
 
 	if selected {
 		cursor = "▸ "
-		name = styleSelected.Render(name)
+		name = t.selected.Render(name)
 	}
 
-	line := cursor + name + styleDim.Render("  "+i.description)
+	line := cursor + name + t.dim.Render("  "+i.description)
 
 	return ansi.Truncate(line, max(10, width), "…")
 }

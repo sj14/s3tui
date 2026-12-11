@@ -21,7 +21,7 @@ func TestProfileRowsPreserveNamesOnNarrowScreens(t *testing.T) {
 
 	for _, item := range profileItems(cfg, "") {
 		profile := item.(profileItem)
-		row := profile.row(58, false)
+		row := profile.row(58, false, newTheme(true))
 		if !strings.Contains(row, profile.name) {
 			t.Errorf("row truncates profile name %q:\n%s", profile.name, row)
 		}

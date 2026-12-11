@@ -12,12 +12,11 @@ import (
 	"strings"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/dustin/go-humanize"
 )
 
@@ -788,11 +787,11 @@ func (m Model) askDownload() (tea.Model, tea.Cmd) {
 
 	m.prompt = prompt
 
-	return m, textinput.Blink
+	return m, nil
 }
 
 func (m Model) fillPrompt(prompt *promptState, value string) *promptState {
-	filled := newPrompt(prompt.kind, prompt.title, value, m.width)
+	filled := m.newPrompt(prompt.kind, prompt.title, value)
 	filled.bucket, filled.key = prompt.bucket, prompt.key
 	filled.versionID, filled.recursive = prompt.versionID, prompt.recursive
 	filled.size = prompt.size

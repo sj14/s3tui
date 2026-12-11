@@ -5,11 +5,10 @@ import (
 	"fmt"
 	"path"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
-	"github.com/charmbracelet/bubbles/textinput"
-	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/sj14/s3tui/internal/awsclient"
 )
@@ -316,10 +315,10 @@ func (m Model) askDeletePrefix(prefix string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 
-	m.prompt = newPrompt(promptDeletePrefix,
-		fmt.Sprintf("delete every object below, in s3://%s", m.bucket), prefix, m.width)
+	m.prompt = m.newPrompt(promptDeletePrefix,
+		fmt.Sprintf("delete every object below, in s3://%s", m.bucket), prefix)
 
-	return m, textinput.Blink
+	return m, nil
 }
 
 // askDeleteVersions asks before a hard delete: every version and every delete
